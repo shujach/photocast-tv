@@ -23,7 +23,7 @@ class DbConverters {
         MusicLinkEntity::class
     ],
     version = 1,
-    exportSchema = true
+    exportSchema = false
 )
 @TypeConverters(DbConverters::class)
 abstract class AppDatabase : RoomDatabase() {
