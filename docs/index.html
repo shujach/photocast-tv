@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>PhotoCast TV — Download APK</title>
+  <style>
+    body { margin:0; font-family:system-ui,-apple-system,sans-serif; background:#0b0e14; color:#f8fafc; display:flex; min-height:100vh; align-items:center; justify-content:center; padding:24px; }
+    .card { max-width:560px; width:100%; background:#141b29; border:1px solid rgba(255,255,255,0.12); border-radius:20px; padding:32px; text-align:center; }
+    h1 { margin:0 0 8px; font-size:2rem; }
+    p { color:#94a3b8; line-height:1.5; }
+    .btn { display:inline-block; margin:22px 0; padding:16px 32px; background:#4f8ef7; color:#fff; text-decoration:none; font-weight:700; font-size:1.15rem; border-radius:12px; }
+    .btn:focus, .btn:hover { outline:4px solid #93c5fd; background:#3b82f6; }
+    ol { text-align:left; color:#cbd5e1; line-height:1.65; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>PhotoCast TV</h1>
+    <p>Android TV photo slideshow (USB, Local &amp; PC Wi-Fi folders) with background YouTube music.</p>
+    <a id="dl" class="btn" href="../releases/latest/download/PhotoCastTV.apk">Download PhotoCastTV.apk</a>
+    <ol>
+      <li>Click <strong>Download PhotoCastTV.apk</strong> above using your TV browser or the <strong>Downloader</strong> app.</li>
+      <li>When prompted, allow <em>Install unknown apps</em> for your browser or Downloader.</li>
+      <li>Open the downloaded APK and choose <strong>Install</strong>.</li>
+    </ol>
+  </div>
+  <script>
+    // Auto-build the exact GitHub releases/latest URL when hosted on <user>.github.io/<repo>/
+    const parts = window.location.pathname.split('/').filter(Boolean);
+    const user = window.location.hostname.split('.')[0];
+    if (user && parts.length > 0 && window.location.hostname.endsWith('github.io')) {
+      document.getElementById('dl').href = `https://github.com/${user}/${parts[0]}/releases/latest/download/PhotoCastTV.apk`;
+    }
+  </script>
+</body>
+</html>

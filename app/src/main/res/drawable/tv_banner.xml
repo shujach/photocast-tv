@@ -1,0 +1,42 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="320dp"
+    android:height="180dp"
+    android:viewportWidth="320"
+    android:viewportHeight="180">
+    <!-- Background -->
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M0,0h320v180h-320z" />
+    <!-- Accent diagonal band -->
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M0,120 L320,40 L320,180 L0,180 Z" />
+    <!-- Photo Frame Icon -->
+    <path
+        android:fillColor="#4F8EF7"
+        android:pathData="M56,46 h92 a10,10 0 0,1 10,10 v68 a10,10 0 0,1 -10,10 h-92 a10,10 0 0,1 -10,-10 v-68 a10,10 0 0,1 10,-10 z" />
+    <path
+        android:fillColor="#0F172A"
+        android:pathData="M62,56 h80 v56 h-80 z" />
+    <path
+        android:fillColor="#60A5FA"
+        android:pathData="M68,104 L92,78 L110,96 L122,84 L136,104 Z" />
+    <path
+        android:fillColor="#FBBF24"
+        android:pathData="M124,68 m-6,0 a6,6 0 1,0 12,0 a6,6 0 1,0 -12,0" />
+    <!-- Music note badge -->
+    <path
+        android:fillColor="#7C4DFF"
+        android:pathData="M210,58 m-24,0 a24,24 0 1,0 48,0 a24,24 0 1,0 -48,0" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M206,46 v19 a5,5 0 1,1 -3,-4.5 v-14.5 l15,-3 v17 a5,5 0 1,1 -3,-4.5 v-9.5 z" />
+    <!-- Minimal wordmark bars -->
+    <path
+        android:fillColor="#E2E8F0"
+        android:pathData="M180,104 h96 a4,4 0 0,1 0,8 h-96 a4,4 0 0,1 0,-8 z" />
+    <path
+        android:fillColor="#94A3B8"
+        android:pathData="M180,120 h64 a3,3 0 0,1 0,6 h-64 a3,3 0 0,1 0,-6 z" />
+</vector>

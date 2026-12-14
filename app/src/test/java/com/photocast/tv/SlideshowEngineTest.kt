@@ -1,0 +1,87 @@
+package com.photocast.tv
+
+import com.photocast.tv.data.db.CachedPhotoEntity
+import com.photocast.tv.data.db.PlayMode
+import com.photocast.tv.data.photos.SlideshowEngine
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.random.Random
+
+class SlideshowEngineTest {
+
+    private fun makePhoto(sourceId: Long, folder: String, name: String): CachedPhotoEntity {
+        return CachedPhotoEntity(
+            sourceId = sourceId,
+            folderKey = folder,
+            folderDisplayName = folder.substringAfterLast('/'),
+            uriOrPath = "file:///$folder/$name",
+            fileName = name
+        )
+    }
+
+    @Test
+    fun `random mix gives small folder fair representation against huge folder`() {
+        val hugeFolder = (1..500).map { makePhoto(1, "Huge", "img_$it.jpg") }
+        val smallFolder = (1..10).map { makePhoto(2, "Small", "pic_$it.jpg") }
+        val engine = SlideshowEngine(Random(42))
+        engine.updateLibrary(hugeFolder + smallFolder, PlayMode.RANDOM_MIX)
+
+        var smallCount = 0
+        val draws = 100
+        repeat(draws) {
+            val picked = engine.next()
+            assertNotNull(picked)
+            if (picked!!.folderKey == "Small") smallCount++
+        }
+
+        // With 2 folders weighted equally (~50/50), small folder should appear many times (not ~2%).
+        assertTrue("Expected small folder >= 25 times, got $smallCount", smallCount >= 25)
+    }
+
+    @Test
+    fun `shuffle plays every photo once before repeating`() {
+        val photos = (1..25).map { makePhoto(1, "FolderA", "p_$it.jpg") }
+        val engine = SlideshowEngine(Random(7))
+        engine.updateLibrary(photos, PlayMode.SHUFFLE)
+
+        val firstPass = (1..25).map { engine.next()!!.uriOrPath }.toSet()
+        assertEquals(25, firstPass.size)
+    }
+
+    @Test
+    fun `sequential iterates folder by folder in sorted order`() {
+        val photos = listOf(
+            makePhoto(1, "B_Folder", "2.jpg"),
+            makePhoto(1, "A_Folder", "2.jpg"),
+            makePhoto(1, "A_Folder", "1.jpg"),
+            makePhoto(1, "B_Folder", "1.jpg")
+        )
+        val seqEngine = SlideshowEngine()
+        seqEngine.updateLibrary(photos, PlayMode.SEQUENTIAL)
+        val result = (1..4).map {
+            val item = seqEngine.next()!!
+            "${item.folderKey}/${item.fileName}"
+        }
+        assertEquals(
+            listOf("A_Folder/1.jpg", "A_Folder/2.jpg", "B_Folder/1.jpg", "B_Folder/2.jpg"),
+            result
+        )
+    }
+
+    @Test
+    fun `previous and next navigate history accurately`() {
+        val photos = (1..5).map { makePhoto(1, "Trip", "img_$it.jpg") }
+        val engine = SlideshowEngine(Random(12))
+        engine.updateLibrary(photos, PlayMode.SEQUENTIAL)
+
+        val p1 = engine.next()!!
+        val p2 = engine.next()!!
+        val p3 = engine.next()!!
+        assertEquals(p2.uriOrPath, engine.previous()!!.uriOrPath)
+        assertEquals(p1.uriOrPath, engine.previous()!!.uriOrPath)
+        assertEquals(p2.uriOrPath, engine.next()!!.uriOrPath)
+        assertEquals(p3.uriOrPath, engine.next()!!.uriOrPath)
+    }
+}
