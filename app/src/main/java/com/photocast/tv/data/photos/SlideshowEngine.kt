@@ -23,9 +23,8 @@ class SlideshowEngine(
     private var shuffleDeck: MutableList<CachedPhotoEntity> = mutableListOf()
     private var shuffleCursor = 0
 
-    // Random Mix state: per-folder shuffled queues + recent exclusion ring buffer
+    // Random Mix state: per-folder shuffled queues
     private val folderBuckets = linkedMapOf<String, MutableList<CachedPhotoEntity>>()
-    private val recentHistory = ArrayDeque<String>()
 
     fun updateLibrary(photos: List<CachedPhotoEntity>, playMode: PlayMode) {
         val poolChanged = photos.size != pool.size || photos.map { it.uriOrPath } != pool.map { it.uriOrPath }
@@ -54,7 +53,6 @@ class SlideshowEngine(
         if (pool.isEmpty()) {
             currentPhoto = null
             backStack.clear()
-            recentHistory.clear()
             return
         }
 
@@ -117,7 +115,6 @@ class SlideshowEngine(
         }
 
         currentPhoto = chosen
-        recordRecent(chosen.uriOrPath)
         return chosen
     }
 
@@ -166,52 +163,42 @@ class SlideshowEngine(
             rebuildFolderBuckets()
         }
 
-        val recentSet = recentHistory.toHashSet()
-        // Prefer folders that have at least one photo not in the recent history window.
-        val eligibleFolders = folderBuckets.keys.filter { key ->
-            folderBuckets[key]?.any { it.uriOrPath !in recentSet } == true
-        }
-
-        val chosenFolderKey = if (eligibleFolders.isNotEmpty()) {
-            eligibleFolders[random.nextInt(eligibleFolders.size)]
+        val allKeys = folderBuckets.keys.toList()
+        val curFolder = currentPhoto?.folderKey
+        val candidateKeys = if (allKeys.size > 1 && curFolder != null) {
+            // Only avoid repeating a folder back-to-back if that folder has just 1 photo.
+            val curBucketSize = pool.count { it.folderKey == curFolder }
+            if (curBucketSize <= 1) allKeys.filter { it != curFolder } else allKeys
         } else {
-            // Entire pool was recently visited; shrink recent window and allow any folder except current photo.
-            while (recentHistory.size > 1) {
-                recentHistory.removeFirst()
-            }
-            rebuildFolderBuckets()
-            val keys = folderBuckets.keys.toList()
-            keys[random.nextInt(keys.size)]
+            allKeys
         }
 
-        val bucket = folderBuckets[chosenFolderKey] ?: pool.filter { it.folderKey == chosenFolderKey }.shuffled(random).toMutableList()
+        val chosenFolderKey = candidateKeys[random.nextInt(candidateKeys.size)]
+        val bucket = folderBuckets[chosenFolderKey]
+            ?: pool.filter { it.folderKey == chosenFolderKey }.shuffled(random).toMutableList()
+
         if (bucket.isEmpty()) {
             bucket.addAll(pool.filter { it.folderKey == chosenFolderKey }.shuffled(random))
         }
 
-        val updatedRecentSet = recentHistory.toHashSet()
-        val candidateIdx = bucket.indexOfFirst {
-            it.uriOrPath !in updatedRecentSet && it.uriOrPath != currentPhoto?.uriOrPath
-        }.takeIf { it >= 0 } ?: bucket.indexOfFirst { it.uriOrPath != currentPhoto?.uriOrPath }.takeIf { it >= 0 } ?: 0
+        val idx = bucket.indexOfFirst { it.uriOrPath != currentPhoto?.uriOrPath }
+            .takeIf { it >= 0 } ?: 0
+        val chosen = bucket.removeAt(idx)
 
-        val chosen = bucket.removeAt(candidateIdx)
         if (bucket.isEmpty()) {
-            folderBuckets[chosenFolderKey] = pool.filter { it.folderKey == chosenFolderKey }.shuffled(random).toMutableList()
+            val refilled = pool.filter { it.folderKey == chosenFolderKey }.shuffled(random).toMutableList()
+            if (refilled.size > 1 && refilled.first().uriOrPath == chosen.uriOrPath) {
+                val swapIdx = random.nextInt(1, refilled.size)
+                val tmp = refilled[0]
+                refilled[0] = refilled[swapIdx]
+                refilled[swapIdx] = tmp
+            }
+            folderBuckets[chosenFolderKey] = refilled
         }
         return chosen
     }
 
-    private fun recordRecent(uri: String) {
-        if (pool.size <= 1) return
-        val maxWindow = minOf(MAX_RECENT_WINDOW, maxOf(1, (pool.size * 0.6).toInt()))
-        recentHistory.addLast(uri)
-        while (recentHistory.size > maxWindow) {
-            recentHistory.removeFirst()
-        }
-    }
-
     companion object {
         private const val MAX_BACK_HISTORY = 50
-        private const val MAX_RECENT_WINDOW = 250
     }
 }
