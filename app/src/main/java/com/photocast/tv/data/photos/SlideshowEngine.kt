@@ -23,8 +23,9 @@ class SlideshowEngine(
     private var shuffleDeck: MutableList<CachedPhotoEntity> = mutableListOf()
     private var shuffleCursor = 0
 
-    // Random Mix state: per-folder shuffled queues
+    // Random Mix state: per-folder shuffled queues & cached folder index for O(1) lookup on 30k+ libraries
     private val folderBuckets = linkedMapOf<String, MutableList<CachedPhotoEntity>>()
+    private var folderMap: Map<String, List<CachedPhotoEntity>> = emptyMap()
     private var queuedNext: CachedPhotoEntity? = null
 
     fun updateLibrary(photos: List<CachedPhotoEntity>, playMode: PlayMode) {
@@ -92,7 +93,9 @@ class SlideshowEngine(
 
     private fun rebuildFolderBuckets() {
         folderBuckets.clear()
-        pool.groupBy { it.folderKey }.forEach { (folder, items) ->
+        val grouped = pool.groupBy { it.folderKey }
+        folderMap = grouped
+        grouped.forEach { (folder, items) ->
             folderBuckets[folder] = items.shuffled(random).toMutableList()
         }
     }
@@ -168,26 +171,27 @@ class SlideshowEngine(
         val curFolder = currentPhoto?.folderKey
         val candidateKeys = if (allKeys.size > 1 && curFolder != null) {
             // Only avoid repeating a folder back-to-back if that folder has just 1 photo.
-            val curBucketSize = pool.count { it.folderKey == curFolder }
+            val curBucketSize = folderMap[curFolder]?.size ?: 0
             if (curBucketSize <= 1) allKeys.filter { it != curFolder } else allKeys
         } else {
             allKeys
         }
 
         val chosenFolderKey = candidateKeys[random.nextInt(candidateKeys.size)]
+        val folderItems = folderMap[chosenFolderKey].orEmpty()
         val bucket = folderBuckets[chosenFolderKey]
-            ?: pool.filter { it.folderKey == chosenFolderKey }.shuffled(random).toMutableList()
+            ?: folderItems.shuffled(random).toMutableList()
 
-        if (bucket.isEmpty()) {
-            bucket.addAll(pool.filter { it.folderKey == chosenFolderKey }.shuffled(random))
+        if (bucket.isEmpty() && folderItems.isNotEmpty()) {
+            bucket.addAll(folderItems.shuffled(random))
         }
 
         val idx = bucket.indexOfFirst { it.uriOrPath != currentPhoto?.uriOrPath }
             .takeIf { it >= 0 } ?: 0
         val chosen = bucket.removeAt(idx)
 
-        if (bucket.isEmpty()) {
-            val refilled = pool.filter { it.folderKey == chosenFolderKey }.shuffled(random).toMutableList()
+        if (bucket.isEmpty() && folderItems.isNotEmpty()) {
+            val refilled = folderItems.shuffled(random).toMutableList()
             if (refilled.size > 1 && refilled.first().uriOrPath == chosen.uriOrPath) {
                 val swapIdx = random.nextInt(1, refilled.size)
                 val tmp = refilled[0]

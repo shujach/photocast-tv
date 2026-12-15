@@ -415,7 +415,8 @@ private fun buildIframePlayerHtml(): String = """
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
   <style>
-    html,body,#player { margin:0; padding:0; width:100%; height:100%; background:#000; overflow:hidden; }
+    html,body { margin:0; padding:0; width:100%; height:100%; background:#000; overflow:hidden; }
+    #player { width:256px; height:144px; transform-origin:top left; }
   </style>
 </head>
 <body>
@@ -424,11 +425,20 @@ private fun buildIframePlayerHtml(): String = """
   <script>
     var player = null;
     var _playlistActive = false;
+    function fitPlayer() {
+      var p = document.getElementById('player');
+      if (p && window.innerWidth > 0 && window.innerHeight > 0) {
+        p.style.transform = 'scale(' + (window.innerWidth / 256) + ',' + (window.innerHeight / 144) + ')';
+      }
+    }
+    window.addEventListener('resize', fitPlayer);
+    window.addEventListener('DOMContentLoaded', fitPlayer);
     function isPlaylistMode() { return _playlistActive; }
     function onYouTubeIframeAPIReady() {
+      fitPlayer();
       player = new YT.Player('player', {
-        width: '100%',
-        height: '100%',
+        width: '256',
+        height: '144',
         playerVars: {
           autoplay: 1,
           controls: 1,

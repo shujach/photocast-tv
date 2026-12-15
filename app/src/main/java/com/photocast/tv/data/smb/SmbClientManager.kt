@@ -43,9 +43,16 @@ class SmbClientManager(
     private val sourceDao: PhotoSourceDao,
     private val settingsRepository: SettingsRepository
 ) {
-    private val config: SmbConfig = SmbConfig.builder()
-        .withTimeout(8, TimeUnit.SECONDS)
-        .withSoTimeout(12, TimeUnit.SECONDS)
+    private val fetchConfig: SmbConfig = SmbConfig.builder()
+        .withTimeout(15, TimeUnit.SECONDS)
+        .withSoTimeout(20, TimeUnit.SECONDS)
+        .withReadBufferSize(1024 * 1024)
+        .withTransactBufferSize(1024 * 1024)
+        .build()
+
+    private val scanConfig: SmbConfig = SmbConfig.builder()
+        .withTimeout(60, TimeUnit.SECONDS)
+        .withSoTimeout(60, TimeUnit.SECONDS)
         .build()
 
     private class PooledShare(
@@ -93,7 +100,7 @@ class SmbClientManager(
             return@withContext SmbTestResult(false, "PC IP/Hostname and Share Name are required.")
         }
 
-        val client = SMBClient(config)
+        val client = SMBClient(scanConfig)
         try {
             client.connect(cleanHost).use { connection ->
                 val auth = createAuthContext(username, password, domain)
@@ -147,7 +154,7 @@ class SmbClientManager(
         domain: String
     ): Result<List<String>> = withContext(Dispatchers.IO) {
         runCatching {
-            val client = SMBClient(config)
+            val client = SMBClient(scanConfig)
             try {
                 client.connect(host.trim()).use { connection ->
                     val auth = createAuthContext(username, password, domain)
@@ -178,7 +185,7 @@ class SmbClientManager(
     suspend fun scanSourceRecursively(source: PhotoSourceEntity): List<CachedPhotoEntity> =
         withContext(Dispatchers.IO) {
             val password = settingsRepository.getSmbPassword(source.id)
-            val client = SMBClient(config)
+            val client = SMBClient(scanConfig)
             try {
                 client.connect(source.smbHost.trim()).use { connection ->
                     val auth = createAuthContext(source.smbUsername, password, source.smbDomain)
@@ -291,7 +298,7 @@ class SmbClientManager(
         }
         existing?.closeQuietly()
 
-        val client = SMBClient(config)
+        val client = SMBClient(fetchConfig)
         val connection = client.connect(source.smbHost.trim())
         val auth = createAuthContext(source.smbUsername, password, source.smbDomain)
         val session = connection.authenticate(auth)

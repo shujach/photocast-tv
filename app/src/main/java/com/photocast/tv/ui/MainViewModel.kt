@@ -152,6 +152,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private var timerJob: Job? = null
     private var watchdogJob: Job? = null
+    private var preloadJob: Job? = null
     private var sleepJob: Job? = null
     private var startupInitialized = false
     private var isCurrentPhotoDisplayed = false
@@ -258,13 +259,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (isCurrentPhotoDisplayed) return
         isCurrentPhotoDisplayed = true
         watchdogJob?.cancel()
-        preloadUpcomingPhoto()
+        preloadJob?.cancel()
+        preloadJob = viewModelScope.launch {
+            // Give YouTube Wi-Fi stream breathing room before pre-fetching next SMB photo
+            delay(2000L)
+            if (isCurrentPhotoDisplayed && _currentScreen.value == AppScreen.SLIDESHOW) {
+                preloadUpcomingPhoto()
+            }
+        }
         scheduleAdvanceAfterDisplay(settings.value)
     }
 
     fun advanceNextPhoto() {
         isCurrentPhotoDisplayed = false
         timerJob?.cancel()
+        preloadJob?.cancel()
         val next = engine.next()
         _currentPhoto.value = next
         if (next != null) startLoadWatchdog()
@@ -273,6 +282,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun goPreviousPhoto() {
         isCurrentPhotoDisplayed = false
         timerJob?.cancel()
+        preloadJob?.cancel()
         val prev = engine.previous()
         _currentPhoto.value = prev
         if (prev != null) startLoadWatchdog()

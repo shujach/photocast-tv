@@ -94,6 +94,7 @@ import com.photocast.tv.ui.MainViewModel
 import com.photocast.tv.ui.components.TvButton
 import com.photocast.tv.ui.theme.TvColors
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -159,7 +160,10 @@ fun SlideshowScreen(
             .size(1920, 1080)
             .precision(Precision.INEXACT)
             .build()
-        when (val result = context.imageLoader.execute(req)) {
+        val result = withTimeoutOrNull(22_000L) {
+            context.imageLoader.execute(req)
+        }
+        when (result) {
             is SuccessResult -> {
                 loadErrorText = null
                 val bmp = (result.drawable as? BitmapDrawable)?.bitmap?.asImageBitmap()
@@ -169,6 +173,12 @@ fun SlideshowScreen(
             is ErrorResult -> {
                 loadErrorText = "Skipping ${currentPhoto.fileName}: ${result.throwable.message ?: "decode error"}"
                 delay(1800L)
+                loadErrorText = null
+                viewModel.advanceNextPhoto()
+            }
+            null -> {
+                loadErrorText = "Slow network on ${currentPhoto.fileName} — skipping"
+                delay(1500L)
                 loadErrorText = null
                 viewModel.advanceNextPhoto()
             }
