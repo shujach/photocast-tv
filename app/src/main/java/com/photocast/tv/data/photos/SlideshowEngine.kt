@@ -25,6 +25,7 @@ class SlideshowEngine(
 
     // Random Mix state: per-folder shuffled queues
     private val folderBuckets = linkedMapOf<String, MutableList<CachedPhotoEntity>>()
+    private var queuedNext: CachedPhotoEntity? = null
 
     fun updateLibrary(photos: List<CachedPhotoEntity>, playMode: PlayMode) {
         val poolChanged = photos.size != pool.size || photos.map { it.uriOrPath } != pool.map { it.uriOrPath }
@@ -45,6 +46,7 @@ class SlideshowEngine(
 
     private fun resetPlaybackState(keepCurrent: Boolean) {
         forwardStack.clear()
+        queuedNext = null
         sequentialIndex = 0
         shuffleDeck.clear()
         shuffleCursor = 0
@@ -108,10 +110,10 @@ class SlideshowEngine(
             }
         }
 
-        val chosen = if (forwardStack.isNotEmpty()) {
-            forwardStack.removeLast()
-        } else {
-            generateNextInternal()
+        val chosen = when {
+            forwardStack.isNotEmpty() -> forwardStack.removeLast()
+            queuedNext != null -> queuedNext!!.also { queuedNext = null }
+            else -> generateNextInternal()
         }
 
         currentPhoto = chosen
@@ -132,11 +134,10 @@ class SlideshowEngine(
     fun peekUpcoming(): CachedPhotoEntity? {
         if (pool.isEmpty()) return null
         if (forwardStack.isNotEmpty()) return forwardStack.last()
-        return when (mode) {
-            PlayMode.SEQUENTIAL -> pool.getOrNull(sequentialIndex % pool.size)
-            PlayMode.SHUFFLE -> shuffleDeck.getOrNull(shuffleCursor)
-            PlayMode.RANDOM_MIX -> null
+        if (queuedNext == null) {
+            queuedNext = generateNextInternal()
         }
+        return queuedNext
     }
 
     private fun generateNextInternal(): CachedPhotoEntity {

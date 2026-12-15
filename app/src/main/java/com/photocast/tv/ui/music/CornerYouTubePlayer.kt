@@ -58,26 +58,13 @@ import com.photocast.tv.ui.PlayerCommand
 import com.photocast.tv.ui.theme.TvColors
 import kotlinx.coroutines.flow.SharedFlow
 
-private class PlayerJsBridge(
+private class DirectWebBridge(
     private val mainHandler: Handler,
-    private val onReady: () -> Unit,
-    private val onState: (Boolean, String?) -> Unit,
-    private val onError: (Int) -> Unit
+    private val onState: (Boolean, String?) -> Unit
 ) {
     @JavascriptInterface
-    fun onPlayerReady() {
-        mainHandler.post { onReady() }
-    }
-
-    @JavascriptInterface
-    fun onPlayerState(stateCode: Int, title: String?) {
-        val playing = stateCode == 1 || stateCode == 3
-        mainHandler.post { onState(playing, title?.takeIf { it.isNotBlank() }) }
-    }
-
-    @JavascriptInterface
-    fun onPlayerError(errorCode: Int) {
-        mainHandler.post { onError(errorCode) }
+    fun onPlaybackUpdate(isPlaying: Boolean, title: String?) {
+        mainHandler.post { onState(isPlaying, title?.takeIf { it.isNotBlank() }) }
     }
 }
 
@@ -89,65 +76,30 @@ fun BoxScope.CornerYouTubePlayer(
     visible: Boolean,
     opacityPercent: Int,
     nowPlayingTitle: String?,
-    companionPort: Int,
+    @Suppress("UNUSED_PARAMETER") companionPort: Int,
     commands: SharedFlow<PlayerCommand>,
     onPlaybackStateChanged: (Boolean, String?) -> Unit,
-    onEmbedError: (Int) -> Unit
+    @Suppress("UNUSED_PARAMETER") onEmbedError: (Int) -> Unit
 ) {
     if (activeMusic == null) return
 
     val latestMusic by rememberUpdatedState(activeMusic)
-    val playerPageUrl = remember(companionPort) { "http://127.0.0.1:$companionPort/yt-player" }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
-    var isPlayerReady by remember { mutableStateOf(false) }
-    var isDirectWebMode by remember { mutableStateOf(false) }
-    var pendingLoad by remember { mutableStateOf<MusicLinkEntity?>(activeMusic) }
     var statusBadge by remember { mutableStateOf<String?>(null) }
 
-    fun loadLinkIntoIframe(webView: WebView, link: MusicLinkEntity) {
-        statusBadge = null
-        val js = when {
-            link.isPlaylist && !link.playlistId.isNullOrBlank() ->
-                "window.pcLoadPlaylist('${escapeJs(link.playlistId)}');"
-            !link.videoId.isNullOrBlank() ->
-                "window.pcLoadVideo('${escapeJs(link.videoId)}');"
-            !link.playlistId.isNullOrBlank() ->
-                "window.pcLoadPlaylist('${escapeJs(link.playlistId)}');"
-            else -> ""
-        }
-        if (js.isNotBlank()) {
-            webView.evaluateJavascript(js, null)
-        }
+    fun buildWatchUrl(link: MusicLinkEntity): String = when {
+        !link.videoId.isNullOrBlank() && !link.playlistId.isNullOrBlank() ->
+            "https://m.youtube.com/watch?v=${link.videoId}&list=${link.playlistId}"
+        !link.videoId.isNullOrBlank() ->
+            "https://m.youtube.com/watch?v=${link.videoId}"
+        !link.playlistId.isNullOrBlank() ->
+            "https://m.youtube.com/playlist?list=${link.playlistId}"
+        else -> link.originalUrl
     }
 
-    fun switchToDirectWebPlayback(webView: WebView, link: MusicLinkEntity, code: Int) {
-        isDirectWebMode = true
-        isPlayerReady = false
-        statusBadge = "Web mode (code $code)"
-        val targetUrl = when {
-            !link.videoId.isNullOrBlank() && !link.playlistId.isNullOrBlank() ->
-                "https://m.youtube.com/watch?v=${link.videoId}&list=${link.playlistId}"
-            !link.videoId.isNullOrBlank() ->
-                "https://m.youtube.com/watch?v=${link.videoId}"
-            !link.playlistId.isNullOrBlank() ->
-                "https://m.youtube.com/playlist?list=${link.playlistId}"
-            else -> link.originalUrl
-        }
-        webView.loadUrl(targetUrl)
-    }
-
-    LaunchedEffect(activeMusic.id, isPlayerReady) {
-        val wv = webViewRef ?: return@LaunchedEffect
-        if (isDirectWebMode) {
-            isDirectWebMode = false
-            pendingLoad = activeMusic
-            wv.loadUrl(playerPageUrl)
-        } else if (isPlayerReady) {
-            loadLinkIntoIframe(wv, activeMusic)
-            pendingLoad = null
-        } else {
-            pendingLoad = activeMusic
-        }
+    LaunchedEffect(activeMusic.id, activeMusic.originalUrl) {
+        statusBadge = "Loading..."
+        webViewRef?.loadUrl(buildWatchUrl(activeMusic))
     }
 
     LaunchedEffect(commands) {
@@ -155,62 +107,35 @@ fun BoxScope.CornerYouTubePlayer(
             val wv = webViewRef ?: return@collect
             when (cmd) {
                 is PlayerCommand.Load -> {
-                    if (isDirectWebMode) {
-                        isDirectWebMode = false
-                        pendingLoad = cmd.link
-                        wv.loadUrl(playerPageUrl)
-                    } else if (isPlayerReady) {
-                        loadLinkIntoIframe(wv, cmd.link)
-                    } else {
-                        pendingLoad = cmd.link
-                    }
+                    statusBadge = "Loading..."
+                    wv.loadUrl(buildWatchUrl(cmd.link))
                 }
                 PlayerCommand.TogglePlayPause -> {
-                    if (isDirectWebMode) {
-                        wv.evaluateJavascript(
-                            "(function(){var v=document.querySelector('video');if(v){if(v.paused){v.muted=false;v.play();}else{v.pause();}}})();",
-                            null
-                        )
-                    } else {
-                        wv.evaluateJavascript("window.pcTogglePlay();", null)
-                    }
+                    wv.evaluateJavascript(
+                        "(function(){var v=document.querySelector('video');if(v){if(v.paused){v.muted=false;v.play();}else{v.pause();}}})();",
+                        null
+                    )
                 }
                 PlayerCommand.Play -> {
-                    if (isDirectWebMode) {
-                        wv.evaluateJavascript(
-                            "(function(){var v=document.querySelector('video');if(v){v.muted=false;v.play();}})();",
-                            null
-                        )
-                    } else {
-                        wv.evaluateJavascript("window.pcPlay();", null)
-                    }
+                    wv.evaluateJavascript(
+                        "(function(){var v=document.querySelector('video');if(v){v.muted=false;v.play();}})();",
+                        null
+                    )
                 }
                 PlayerCommand.Pause -> {
-                    if (isDirectWebMode) {
-                        wv.evaluateJavascript(
-                            "(function(){var v=document.querySelector('video');if(v){v.pause();}})();",
-                            null
-                        )
-                    } else {
-                        wv.evaluateJavascript("window.pcPause();", null)
-                    }
+                    wv.evaluateJavascript(
+                        "(function(){var v=document.querySelector('video');if(v){v.pause();}})();",
+                        null
+                    )
                 }
                 PlayerCommand.NextTrack -> {
-                    if (isDirectWebMode) {
-                        wv.evaluateJavascript(
-                            "(function(){var b=document.querySelector('.ytp-next-button, button[aria-label*=\"Next\"]');if(b)b.click();})();",
-                            null
-                        )
-                    } else {
-                        wv.evaluateJavascript("window.pcNext();", null)
-                    }
+                    wv.evaluateJavascript(
+                        "(function(){var b=document.querySelector('.ytp-next-button, button[aria-label*=\"Next\"], a[aria-label*=\"Next\"]');if(b){b.click();}})();",
+                        null
+                    )
                 }
                 PlayerCommand.PrevTrack -> {
-                    if (isDirectWebMode) {
-                        wv.goBack()
-                    } else {
-                        wv.evaluateJavascript("window.pcPrev();", null)
-                    }
+                    wv.goBack()
                 }
             }
         }
@@ -282,6 +207,7 @@ fun BoxScope.CornerYouTubePlayer(
                                 loadsImagesAutomatically = true
                                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                             }
+
                             webChromeClient = WebChromeClient()
                             webViewClient = object : WebViewClient() {
                                 override fun shouldOverrideUrlLoading(
@@ -303,47 +229,20 @@ fun BoxScope.CornerYouTubePlayer(
                                 }
 
                                 override fun onPageFinished(view: WebView?, url: String?) {
-                                    if (isDirectWebMode && view != null) {
-                                        view.evaluateJavascript(
-                                            """
-                                            (function(){
-                                              var tries = 0;
-                                              var iv = setInterval(function(){
-                                                var v = document.querySelector('video');
-                                                if (v) {
-                                                  v.muted = false;
-                                                  v.play().catch(function(){});
-                                                  if (!v.paused) {
-                                                    AndroidPlayer.onPlayerState(1, document.title || '');
-                                                  }
-                                                }
-                                                if (++tries > 10) clearInterval(iv);
-                                              }, 800);
-                                            })();
-                                            """.trimIndent(),
-                                            null
-                                        )
-                                    }
+                                    statusBadge = null
+                                    view?.evaluateJavascript(buildYouTubeWatchHelperJs(latestMusic.isPlaylist), null)
                                 }
                             }
-                            val bridge = PlayerJsBridge(
-                                mainHandler = Handler(Looper.getMainLooper()),
-                                onReady = {
-                                    isPlayerReady = true
-                                    pendingLoad?.let { loadLinkIntoIframe(this, it) }
-                                },
-                                onState = onPlaybackStateChanged,
-                                onError = { code ->
-                                    if (!isDirectWebMode) {
-                                        val link = pendingLoad ?: latestMusic
-                                        switchToDirectWebPlayback(this, link, code)
-                                    } else {
-                                        onEmbedError(code)
-                                    }
-                                }
+
+                            addJavascriptInterface(
+                                DirectWebBridge(
+                                    mainHandler = Handler(Looper.getMainLooper()),
+                                    onState = onPlaybackStateChanged
+                                ),
+                                "AndroidPlayer"
                             )
-                            addJavascriptInterface(bridge, "AndroidPlayer")
-                            loadUrl(playerPageUrl)
+
+                            loadUrl(buildWatchUrl(activeMusic))
                             webViewRef = this
                         }
                     }
@@ -380,6 +279,51 @@ fun BoxScope.CornerYouTubePlayer(
     }
 }
 
-private fun escapeJs(raw: String): String {
-    return raw.replace("\\", "\\\\").replace("'", "\\'")
-}
+private fun buildYouTubeWatchHelperJs(isPlaylist: Boolean): String = """
+(function(){
+  try {
+    if (!document.getElementById('pc-style')) {
+      var st = document.createElement('style');
+      st.id = 'pc-style';
+      st.textContent =
+        'ytm-mobile-topbar-renderer, ytm-pivot-bar-renderer, ytm-watch-metadata, ytm-item-section-renderer, .related-chips-slot-wrapper { display: none !important; } ' +
+        'body, html { background: #000 !important; overflow: hidden !important; } ' +
+        'video { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; object-fit: cover !important; z-index: 99999 !important; background: #000 !important; }';
+      document.head.appendChild(st);
+    }
+
+    var attempts = 0;
+    var timer = setInterval(function(){
+      var btns = document.querySelectorAll('button[aria-label*="Unmute"], .ytp-unmute, .ytm-mute-button, .ytp-large-play-button, button[aria-label*="Play"]');
+      btns.forEach(function(b){ try { b.click(); } catch(_){} });
+
+      var v = document.querySelector('video');
+      if (v) {
+        v.muted = false;
+        v.volume = 1.0;
+        if (v.paused) {
+          v.play().catch(function(){});
+        }
+        if (!v.dataset.pcBound) {
+          v.dataset.pcBound = '1';
+          var title = (document.title || '').replace(' - YouTube', '').trim();
+          v.addEventListener('playing', function(){
+            AndroidPlayer.onPlaybackUpdate(true, (document.title || '').replace(' - YouTube', '').trim());
+          });
+          v.addEventListener('pause', function(){
+            AndroidPlayer.onPlaybackUpdate(false, (document.title || '').replace(' - YouTube', '').trim());
+          });
+          v.addEventListener('ended', function(){
+            if (!${if (isPlaylist) "true" else "false"}) {
+              v.currentTime = 0;
+              v.play().catch(function(){});
+            }
+          });
+          AndroidPlayer.onPlaybackUpdate(!v.paused, title);
+        }
+      }
+      if (++attempts > 15) clearInterval(timer);
+    }, 800);
+  } catch(_) {}
+})();
+""".trimIndent()

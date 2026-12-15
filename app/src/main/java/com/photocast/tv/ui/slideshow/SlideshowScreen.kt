@@ -1,7 +1,7 @@
 package com.photocast.tv.ui.slideshow
 
+import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
-import android.os.Build
 import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.AnimatedVisibility
@@ -60,12 +60,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.blur
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.painter.BitmapPainter
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -74,10 +76,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImagePainter
 import coil.compose.rememberAsyncImagePainter
 import coil.imageLoader
+import coil.request.ErrorResult
 import coil.request.ImageRequest
+import coil.request.SuccessResult
 import coil.size.Precision
 import com.photocast.tv.data.db.CachedPhotoEntity
 import com.photocast.tv.data.db.MusicLinkEntity
@@ -93,6 +96,11 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+
+private data class LoadedSlide(
+    val photo: CachedPhotoEntity,
+    val bitmap: ImageBitmap?
+)
 
 @Composable
 fun SlideshowScreen(
@@ -137,6 +145,35 @@ fun SlideshowScreen(
         EmptyLibraryLanding(viewModel = viewModel)
         return
     }
+
+    val context = LocalContext.current
+    var visibleSlide by remember { mutableStateOf<LoadedSlide?>(null) }
+    var loadErrorText by remember { mutableStateOf<String?>(null) }
+
+    // Pre-decode currentPhoto off-screen so the previous photo stays visible until ready (zero black gap!)
+    LaunchedEffect(currentPhoto.uriOrPath) {
+        val req = ImageRequest.Builder(context)
+            .data(Uri.parse(currentPhoto.uriOrPath))
+            .size(1920, 1080)
+            .precision(Precision.INEXACT)
+            .build()
+        when (val result = context.imageLoader.execute(req)) {
+            is SuccessResult -> {
+                loadErrorText = null
+                val bmp = (result.drawable as? BitmapDrawable)?.bitmap?.asImageBitmap()
+                visibleSlide = LoadedSlide(currentPhoto, bmp)
+                viewModel.onCurrentPhotoDisplayed()
+            }
+            is ErrorResult -> {
+                loadErrorText = "Skipping ${currentPhoto.fileName}: ${result.throwable.message ?: "decode error"}"
+                delay(1800L)
+                loadErrorText = null
+                viewModel.advanceNextPhoto()
+            }
+        }
+    }
+
+    val activeDisplayPhoto = visibleSlide?.photo ?: currentPhoto
 
     val isNightHour = remember(nowMs, settings.nightDimEnabled, settings.nightDimStartHour, settings.nightDimEndHour) {
         if (!settings.nightDimEnabled) false
@@ -202,27 +239,48 @@ fun SlideshowScreen(
                 }
             }
     ) {
-        // Photo Transition Canvas
-        AnimatedContent(
-            targetState = currentPhoto,
-            contentKey = { it.uriOrPath },
-            transitionSpec = {
-                when (settings.transitionType) {
-                    TransitionType.FADE, TransitionType.SLOW_ZOOM ->
-                        fadeIn(tween(850)) togetherWith fadeOut(tween(850))
-                    TransitionType.SLIDE ->
-                        (slideInHorizontally(tween(650)) { it / 2 } + fadeIn(tween(650))) togetherWith
-                            (slideOutHorizontally(tween(650)) { -it / 2 } + fadeOut(tween(650)))
-                }
-            },
-            label = "photoTransition",
-            modifier = Modifier.fillMaxSize()
-        ) { photo ->
-            PhotoSlideFrame(
-                photo = photo,
-                settings = settings,
-                onPhotoDisplayed = { viewModel.onCurrentPhotoDisplayed() },
-                onLoadError = { viewModel.advanceNextPhoto() }
+        // Photo Transition Canvas (double-buffered for zero black gap)
+        val slideToShow = visibleSlide
+        if (slideToShow == null) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(40.dp),
+                    color = TvColors.Primary,
+                    strokeWidth = 3.dp
+                )
+            }
+        } else {
+            AnimatedContent(
+                targetState = slideToShow,
+                contentKey = { it.photo.uriOrPath },
+                transitionSpec = {
+                    when (settings.transitionType) {
+                        TransitionType.FADE, TransitionType.SLOW_ZOOM ->
+                            fadeIn(tween(850)) togetherWith fadeOut(tween(850))
+                        TransitionType.SLIDE ->
+                            (slideInHorizontally(tween(650)) { it / 2 } + fadeIn(tween(650))) togetherWith
+                                (slideOutHorizontally(tween(650)) { -it / 2 } + fadeOut(tween(650)))
+                    }
+                },
+                label = "photoTransition",
+                modifier = Modifier.fillMaxSize()
+            ) { slide ->
+                PhotoSlideFrame(
+                    slide = slide,
+                    settings = settings
+                )
+            }
+        }
+
+        if (loadErrorText != null) {
+            Text(
+                text = loadErrorText.orEmpty(),
+                color = Color.White,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier
+                    .align(Alignment.Center)
+                    .background(TvColors.Danger.copy(alpha = 0.85f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
             )
         }
 
@@ -292,7 +350,7 @@ fun SlideshowScreen(
                     .padding(horizontal = 14.dp, vertical = 8.dp)
             ) {
                 Text(
-                    text = "${currentPhoto.folderDisplayName} / ${currentPhoto.fileName}",
+                    text = "${activeDisplayPhoto.folderDisplayName} / ${activeDisplayPhoto.fileName}",
                     color = Color.White.copy(alpha = 0.9f),
                     style = MaterialTheme.typography.bodySmall
                 )
@@ -308,7 +366,7 @@ fun SlideshowScreen(
         ) {
             QuickControlBar(
                 viewModel = viewModel,
-                currentPhoto = currentPhoto,
+                currentPhoto = activeDisplayPhoto,
                 settings = settings,
                 isSlideshowPaused = isSlideshowPaused,
                 isMusicPlaying = isMusicPlaying,
@@ -321,14 +379,9 @@ fun SlideshowScreen(
 
 @Composable
 private fun PhotoSlideFrame(
-    photo: CachedPhotoEntity,
-    settings: AppSettings,
-    onPhotoDisplayed: () -> Unit,
-    onLoadError: () -> Unit
+    slide: LoadedSlide,
+    settings: AppSettings
 ) {
-    val context = LocalContext.current
-    val uri = remember(photo.uriOrPath) { Uri.parse(photo.uriOrPath) }
-
     val scaleAnim = if (settings.transitionType == TransitionType.SLOW_ZOOM) {
         val infinite = rememberInfiniteTransition(label = "kenBurns")
         infinite.animateFloat(
@@ -347,34 +400,16 @@ private fun PhotoSlideFrame(
         1.0f
     }
 
-    val mainReq = remember(uri) {
-        ImageRequest.Builder(context)
-            .data(uri)
-            .size(1920, 1080)
-            .precision(Precision.INEXACT)
-            .build()
-    }
-
-    val painter = rememberAsyncImagePainter(
-        model = mainReq,
-        imageLoader = context.imageLoader
-    )
-    val loadState = painter.state
-
-    LaunchedEffect(loadState, photo.uriOrPath) {
-        when (loadState) {
-            is AsyncImagePainter.State.Success -> onPhotoDisplayed()
-            is AsyncImagePainter.State.Error -> {
-                delay(2500L)
-                onLoadError()
-            }
-            else -> Unit
-        }
+    val context = LocalContext.current
+    val painter = if (slide.bitmap != null) {
+        remember(slide.photo.uriOrPath) { BitmapPainter(slide.bitmap) }
+    } else {
+        rememberAsyncImagePainter(model = Uri.parse(slide.photo.uriOrPath), imageLoader = context.imageLoader)
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Ambient Backdrop when in Fit mode (software-safe, avoids RenderEffect black-screen on some TV GPUs)
-        if (settings.scaleMode == ScaleMode.FIT && settings.ambientBlurredBackdrop && loadState is AsyncImagePainter.State.Success) {
+        // Ambient Backdrop when in Fit mode
+        if (settings.scaleMode == ScaleMode.FIT && settings.ambientBlurredBackdrop) {
             Image(
                 painter = painter,
                 contentDescription = null,
@@ -392,7 +427,7 @@ private fun PhotoSlideFrame(
 
         Image(
             painter = painter,
-            contentDescription = photo.fileName,
+            contentDescription = slide.photo.fileName,
             contentScale = if (settings.scaleMode == ScaleMode.FILL) ContentScale.Crop else ContentScale.Fit,
             modifier = Modifier
                 .fillMaxSize()
@@ -401,31 +436,6 @@ private fun PhotoSlideFrame(
                     scaleY = scaleAnim
                 }
         )
-
-        when (loadState) {
-            is AsyncImagePainter.State.Loading -> {
-                CircularProgressIndicator(
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .size(36.dp),
-                    color = TvColors.Primary.copy(alpha = 0.7f),
-                    strokeWidth = 3.dp
-                )
-            }
-            is AsyncImagePainter.State.Error -> {
-                val msg = loadState.result.throwable.message ?: "Unable to decode image"
-                Text(
-                    text = "Skipping ${photo.fileName}: $msg",
-                    color = Color.White,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier
-                        .align(Alignment.Center)
-                        .background(TvColors.Danger.copy(alpha = 0.85f), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                )
-            }
-            else -> Unit
-        }
     }
 }
 
