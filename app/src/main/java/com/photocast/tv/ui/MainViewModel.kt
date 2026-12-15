@@ -575,9 +575,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onPlayerEmbedError(code: Int) {
-        showToast("YouTube video cannot embed (error $code) — skipping")
-        nextSong()
+        showToast("YouTube unavailable for this link (error $code)")
     }
+
+    fun getCompanionPort(): Int = companionServer.activePort
 
     fun getYouTubeApiKey(): String = settingsRepo.getYouTubeApiKey()
 

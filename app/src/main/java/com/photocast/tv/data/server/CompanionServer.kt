@@ -54,6 +54,9 @@ class CompanionServer(private val context: Context) {
                         get("/") {
                             call.respondText(buildPhoneHtml(), ContentType.Text.Html)
                         }
+                        get("/yt-player") {
+                            call.respondText(buildYouTubePlayerHtml(), ContentType.Text.Html)
+                        }
                         get("/api/ping") {
                             call.respondText("""{"ok":true,"app":"PhotoCast TV"}""", ContentType.Application.Json)
                         }
@@ -290,6 +293,79 @@ async function sendYtKey() {
   showToast('YouTube API Key saved on TV');
 }
 </script>
+</body>
+</html>
+""".trimIndent()
+
+    private fun buildYouTubePlayerHtml(): String = """
+<!doctype html>
+<html>
+<head>
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <meta name="referrer" content="strict-origin-when-cross-origin" />
+  <style>
+    html,body,#player { margin:0; padding:0; width:100%; height:100%; background:#000; overflow:hidden; }
+  </style>
+</head>
+<body>
+  <div id="player"></div>
+  <script src="https://www.youtube.com/iframe_api"></script>
+  <script>
+    var player = null;
+    var _playlistActive = false;
+    function isPlaylistMode() { return _playlistActive; }
+    function onYouTubeIframeAPIReady() {
+      player = new YT.Player('player', {
+        width: '100%',
+        height: '100%',
+        host: 'https://www.youtube-nocookie.com',
+        playerVars: {
+          autoplay: 1,
+          controls: 1,
+          rel: 0,
+          playsinline: 1,
+          modestbranding: 1,
+          enablejsapi: 1,
+          origin: window.location.origin
+        },
+        events: {
+          onReady: function() { AndroidPlayer.onPlayerReady(); },
+          onStateChange: function(e) {
+            var title = '';
+            try { title = (player.getVideoData() && player.getVideoData().title) || ''; } catch(_) {}
+            AndroidPlayer.onPlayerState(e.data, title);
+            if (e.data === 0 && !isPlaylistMode()) {
+              try { player.seekTo(0); player.playVideo(); } catch(_) {}
+            }
+          },
+          onError: function(e) { AndroidPlayer.onPlayerError(e.data); }
+        }
+      });
+    }
+    window.pcLoadVideo = function(vid) {
+      _playlistActive = false;
+      if (player && player.loadVideoById) {
+        player.loadVideoById(vid);
+      }
+    };
+    window.pcLoadPlaylist = function(pid) {
+      _playlistActive = true;
+      if (player && player.loadPlaylist) {
+        player.loadPlaylist({ list: pid, listType: 'playlist', index: 0 });
+        try { player.setLoop(true); } catch(_) {}
+      }
+    };
+    window.pcTogglePlay = function() {
+      if (!player) return;
+      var s = player.getPlayerState();
+      if (s === 1 || s === 3) player.pauseVideo();
+      else player.playVideo();
+    };
+    window.pcPlay = function() { if (player) player.playVideo(); };
+    window.pcPause = function() { if (player) player.pauseVideo(); };
+    window.pcNext = function() { if (player && player.nextVideo) player.nextVideo(); };
+    window.pcPrev = function() { if (player && player.previousVideo) player.previousVideo(); };
+  </script>
 </body>
 </html>
 """.trimIndent()

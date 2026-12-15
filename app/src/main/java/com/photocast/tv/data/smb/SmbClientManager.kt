@@ -11,11 +11,14 @@ import coil.request.Options
 import com.hierynomus.msdtyp.AccessMask
 import com.hierynomus.msfscc.FileAttributes
 import com.hierynomus.mssmb2.SMB2CreateDisposition
+import com.hierynomus.mssmb2.SMB2CreateOptions
 import com.hierynomus.mssmb2.SMB2ShareAccess
 import com.hierynomus.protocol.commons.EnumWithValue
 import com.hierynomus.smbj.SMBClient
 import com.hierynomus.smbj.SmbConfig
 import com.hierynomus.smbj.auth.AuthenticationContext
+import com.hierynomus.smbj.connection.Connection
+import com.hierynomus.smbj.session.Session
 import com.hierynomus.smbj.share.DiskShare
 import com.photocast.tv.data.db.CachedPhotoEntity
 import com.photocast.tv.data.db.PhotoSourceDao
@@ -26,6 +29,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okio.Buffer
 import java.util.EnumSet
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
 
 data class SmbTestResult(
@@ -41,8 +45,25 @@ class SmbClientManager(
 ) {
     private val config: SmbConfig = SmbConfig.builder()
         .withTimeout(15, TimeUnit.SECONDS)
-        .withSoTimeout(20, TimeUnit.SECONDS)
+        .withSoTimeout(25, TimeUnit.SECONDS)
         .build()
+
+    private class PooledShare(
+        val client: SMBClient,
+        val connection: Connection,
+        val session: Session,
+        val share: DiskShare
+    ) {
+        fun closeQuietly() {
+            runCatching { share.close() }
+            runCatching { session.close() }
+            runCatching { connection.close() }
+            runCatching { client.close() }
+        }
+    }
+
+    private val sharePool = ConcurrentHashMap<Long, PooledShare>()
+    private val poolLocks = ConcurrentHashMap<Long, Any>()
 
     private fun createAuthContext(username: String, password: String, domain: String): AuthenticationContext {
         return if (username.isBlank()) {
@@ -212,38 +233,82 @@ class SmbClientManager(
         }
 
     fun openPhotoBytes(smbUri: Uri): ByteArray {
-        val sourceId = smbUri.host?.toLongOrNull()
+        val queryId = smbUri.getQueryParameter("id")?.toLongOrNull()
+        val queryPath = smbUri.getQueryParameter("path")
+
+        val sourceId = queryId ?: smbUri.host?.toLongOrNull()
             ?: throw IllegalArgumentException("Invalid SMB photo URI: $smbUri")
-        val relativePath = (smbUri.path ?: "").trimStart('/')
+        val relativePath = (queryPath ?: (smbUri.path ?: "").trimStart('/'))
+            .replace('/', '\\')
+            .trimStart('\\')
+
         val source = kotlinx.coroutines.runBlocking { sourceDao.getById(sourceId) }
             ?: throw IllegalStateException("Photo source #$sourceId removed")
         val password = settingsRepository.getSmbPassword(sourceId)
 
-        val client = SMBClient(config)
-        try {
-            client.connect(source.smbHost.trim()).use { connection ->
-                val auth = createAuthContext(source.smbUsername, password, source.smbDomain)
-                connection.authenticate(auth).use { session ->
-                    val ds = session.connectShare(source.smbShare.trim()) as? DiskShare
-                        ?: throw IllegalStateException("Unable to open share ${source.smbShare}")
-                    ds.use { diskShare ->
-                        val smbFile = diskShare.openFile(
-                            relativePath.replace('/', '\\'),
-                            EnumSet.of(AccessMask.GENERIC_READ),
-                            null,
-                            SMB2ShareAccess.ALL,
-                            SMB2CreateDisposition.FILE_OPEN,
-                            null
-                        )
-                        smbFile.use { file ->
-                            return file.inputStream.use { it.readBytes() }
-                        }
+        val lock = poolLocks.getOrPut(sourceId) { Any() }
+        synchronized(lock) {
+            var lastError: Exception? = null
+            repeat(2) { attempt ->
+                val pooled = try {
+                    getOrOpenPooledShare(source, password)
+                } catch (e: Exception) {
+                    lastError = e
+                    closePooledShare(sourceId)
+                    return@repeat
+                }
+
+                try {
+                    val smbFile = pooled.share.openFile(
+                        relativePath,
+                        EnumSet.of(
+                            AccessMask.FILE_READ_DATA,
+                            AccessMask.FILE_READ_ATTRIBUTES,
+                            AccessMask.SYNCHRONIZE
+                        ),
+                        null,
+                        SMB2ShareAccess.ALL,
+                        SMB2CreateDisposition.FILE_OPEN,
+                        EnumSet.of(SMB2CreateOptions.FILE_NON_DIRECTORY_FILE)
+                    )
+                    smbFile.use { file ->
+                        return file.inputStream.use { it.readBytes() }
                     }
+                } catch (e: Exception) {
+                    lastError = e
+                    closePooledShare(sourceId)
+                    if (attempt == 1) throw e
                 }
             }
-        } finally {
-            runCatching { client.close() }
+            throw (lastError ?: IllegalStateException("Unable to read $relativePath"))
         }
+    }
+
+    private fun getOrOpenPooledShare(source: PhotoSourceEntity, password: String): PooledShare {
+        val existing = sharePool[source.id]
+        if (existing != null && existing.connection.isConnected && existing.share.isConnected) {
+            return existing
+        }
+        existing?.closeQuietly()
+
+        val client = SMBClient(config)
+        val connection = client.connect(source.smbHost.trim())
+        val auth = createAuthContext(source.smbUsername, password, source.smbDomain)
+        val session = connection.authenticate(auth)
+        val share = session.connectShare(source.smbShare.trim()) as? DiskShare
+            ?: run {
+                runCatching { session.close() }
+                runCatching { connection.close() }
+                runCatching { client.close() }
+                throw IllegalStateException("Unable to open share ${source.smbShare}")
+            }
+        return PooledShare(client, connection, session, share).also {
+            sharePool[source.id] = it
+        }
+    }
+
+    private fun closePooledShare(sourceId: Long) {
+        sharePool.remove(sourceId)?.closeQuietly()
     }
 
     companion object {
@@ -253,8 +318,9 @@ class SmbClientManager(
             val slashPath = windowsRelativePath.replace('\\', '/').trimStart('/')
             return Uri.Builder()
                 .scheme(SMB_SCHEME)
-                .authority(sourceId.toString())
-                .path("/$slashPath")
+                .authority("source")
+                .appendQueryParameter("id", sourceId.toString())
+                .appendQueryParameter("path", slashPath)
                 .build()
                 .toString()
         }

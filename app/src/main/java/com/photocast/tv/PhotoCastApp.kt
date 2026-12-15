@@ -1,6 +1,7 @@
 package com.photocast.tv
 
 import android.app.Application
+import coil.Coil
 import coil.ImageLoader
 import coil.ImageLoaderFactory
 import coil.disk.DiskCache
@@ -35,6 +36,7 @@ class PhotoCastApp : Application(), ImageLoaderFactory {
 
     override fun onCreate() {
         super.onCreate()
+        Coil.setImageLoader(this)
         appScope.launch {
             if (database.musicLinkDao().count() == 0) {
                 database.musicLinkDao().insertAll(YouTubeUrlParser.starterLinks())

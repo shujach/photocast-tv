@@ -147,6 +147,7 @@ private fun PhotoCastRoot(viewModel: MainViewModel) {
             visible = settings.playerVisible && screen == AppScreen.SLIDESHOW,
             opacityPercent = settings.playerOpacityPercent,
             nowPlayingTitle = nowPlayingTitle,
+            companionPort = viewModel.getCompanionPort(),
             commands = viewModel.playerCommands,
             onPlaybackStateChanged = viewModel::onPlayerPlaybackStateChanged,
             onEmbedError = viewModel::onPlayerEmbedError

@@ -37,6 +37,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -67,7 +68,6 @@ private class PlayerJsBridge(
 
     @JavascriptInterface
     fun onPlayerState(stateCode: Int, title: String?) {
-        // YT.PlayerState.PLAYING == 1, BUFFERING == 3
         val playing = stateCode == 1 || stateCode == 3
         mainHandler.post { onState(playing, title?.takeIf { it.isNotBlank() }) }
     }
@@ -86,17 +86,21 @@ fun BoxScope.CornerYouTubePlayer(
     visible: Boolean,
     opacityPercent: Int,
     nowPlayingTitle: String?,
+    companionPort: Int,
     commands: SharedFlow<PlayerCommand>,
     onPlaybackStateChanged: (Boolean, String?) -> Unit,
     onEmbedError: (Int) -> Unit
 ) {
     if (activeMusic == null) return
 
+    val latestMusic by rememberUpdatedState(activeMusic)
+    val playerPageUrl = remember(companionPort) { "http://127.0.0.1:$companionPort/yt-player" }
     var webViewRef by remember { mutableStateOf<WebView?>(null) }
     var isPlayerReady by remember { mutableStateOf(false) }
+    var isDirectWebMode by remember { mutableStateOf(false) }
     var pendingLoad by remember { mutableStateOf<MusicLinkEntity?>(activeMusic) }
 
-    fun loadLinkIntoPlayer(webView: WebView, link: MusicLinkEntity) {
+    fun loadLinkIntoIframe(webView: WebView, link: MusicLinkEntity) {
         val js = when {
             link.isPlaylist && !link.playlistId.isNullOrBlank() ->
                 "window.pcLoadPlaylist('${escapeJs(link.playlistId)}');"
@@ -111,10 +115,29 @@ fun BoxScope.CornerYouTubePlayer(
         }
     }
 
+    fun switchToDirectWebPlayback(webView: WebView, link: MusicLinkEntity) {
+        isDirectWebMode = true
+        isPlayerReady = false
+        val targetUrl = when {
+            !link.videoId.isNullOrBlank() && !link.playlistId.isNullOrBlank() ->
+                "https://m.youtube.com/watch?v=${link.videoId}&list=${link.playlistId}"
+            !link.videoId.isNullOrBlank() ->
+                "https://m.youtube.com/watch?v=${link.videoId}"
+            !link.playlistId.isNullOrBlank() ->
+                "https://m.youtube.com/playlist?list=${link.playlistId}"
+            else -> link.originalUrl
+        }
+        webView.loadUrl(targetUrl)
+    }
+
     LaunchedEffect(activeMusic.id, isPlayerReady) {
-        val wv = webViewRef
-        if (wv != null && isPlayerReady) {
-            loadLinkIntoPlayer(wv, activeMusic)
+        val wv = webViewRef ?: return@LaunchedEffect
+        if (isDirectWebMode) {
+            isDirectWebMode = false
+            pendingLoad = activeMusic
+            wv.loadUrl(playerPageUrl)
+        } else if (isPlayerReady) {
+            loadLinkIntoIframe(wv, activeMusic)
             pendingLoad = null
         } else {
             pendingLoad = activeMusic
@@ -126,17 +149,63 @@ fun BoxScope.CornerYouTubePlayer(
             val wv = webViewRef ?: return@collect
             when (cmd) {
                 is PlayerCommand.Load -> {
-                    if (isPlayerReady) {
-                        loadLinkIntoPlayer(wv, cmd.link)
+                    if (isDirectWebMode) {
+                        isDirectWebMode = false
+                        pendingLoad = cmd.link
+                        wv.loadUrl(playerPageUrl)
+                    } else if (isPlayerReady) {
+                        loadLinkIntoIframe(wv, cmd.link)
                     } else {
                         pendingLoad = cmd.link
                     }
                 }
-                PlayerCommand.TogglePlayPause -> wv.evaluateJavascript("window.pcTogglePlay();", null)
-                PlayerCommand.Play -> wv.evaluateJavascript("window.pcPlay();", null)
-                PlayerCommand.Pause -> wv.evaluateJavascript("window.pcPause();", null)
-                PlayerCommand.NextTrack -> wv.evaluateJavascript("window.pcNext();", null)
-                PlayerCommand.PrevTrack -> wv.evaluateJavascript("window.pcPrev();", null)
+                PlayerCommand.TogglePlayPause -> {
+                    if (isDirectWebMode) {
+                        wv.evaluateJavascript(
+                            "(function(){var v=document.querySelector('video');if(v){if(v.paused){v.muted=false;v.play();}else{v.pause();}}})();",
+                            null
+                        )
+                    } else {
+                        wv.evaluateJavascript("window.pcTogglePlay();", null)
+                    }
+                }
+                PlayerCommand.Play -> {
+                    if (isDirectWebMode) {
+                        wv.evaluateJavascript(
+                            "(function(){var v=document.querySelector('video');if(v){v.muted=false;v.play();}})();",
+                            null
+                        )
+                    } else {
+                        wv.evaluateJavascript("window.pcPlay();", null)
+                    }
+                }
+                PlayerCommand.Pause -> {
+                    if (isDirectWebMode) {
+                        wv.evaluateJavascript(
+                            "(function(){var v=document.querySelector('video');if(v){v.pause();}})();",
+                            null
+                        )
+                    } else {
+                        wv.evaluateJavascript("window.pcPause();", null)
+                    }
+                }
+                PlayerCommand.NextTrack -> {
+                    if (isDirectWebMode) {
+                        wv.evaluateJavascript(
+                            "(function(){var b=document.querySelector('.ytp-next-button, button[aria-label*=\"Next\"]');if(b)b.click();})();",
+                            null
+                        )
+                    } else {
+                        wv.evaluateJavascript("window.pcNext();", null)
+                    }
+                }
+                PlayerCommand.PrevTrack -> {
+                    if (isDirectWebMode) {
+                        wv.goBack()
+                    } else {
+                        wv.evaluateJavascript("window.pcPrev();", null)
+                    }
+                }
             }
         }
     }
@@ -203,27 +272,49 @@ fun BoxScope.CornerYouTubePlayer(
                                 loadsImagesAutomatically = true
                                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                                 userAgentString =
-                                    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36"
+                                    "Mozilla/5.0 (Linux; Android 13; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
                             }
                             webChromeClient = WebChromeClient()
-                            webViewClient = WebViewClient()
+                            webViewClient = object : WebViewClient() {
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    if (isDirectWebMode && view != null) {
+                                        view.evaluateJavascript(
+                                            """
+                                            (function(){
+                                              var tries = 0;
+                                              var iv = setInterval(function(){
+                                                var v = document.querySelector('video');
+                                                if (v) {
+                                                  v.muted = false;
+                                                  v.play().catch(function(){});
+                                                }
+                                                if (++tries > 8) clearInterval(iv);
+                                              }, 800);
+                                            })();
+                                            """.trimIndent(),
+                                            null
+                                        )
+                                    }
+                                }
+                            }
                             val bridge = PlayerJsBridge(
                                 mainHandler = Handler(Looper.getMainLooper()),
                                 onReady = {
                                     isPlayerReady = true
-                                    pendingLoad?.let { loadLinkIntoPlayer(this, it) }
+                                    pendingLoad?.let { loadLinkIntoIframe(this, it) }
                                 },
                                 onState = onPlaybackStateChanged,
-                                onError = onEmbedError
+                                onError = { code ->
+                                    if (!isDirectWebMode && code in listOf(101, 150, 152, 153)) {
+                                        val link = pendingLoad ?: latestMusic
+                                        switchToDirectWebPlayback(this, link)
+                                    } else {
+                                        onEmbedError(code)
+                                    }
+                                }
                             )
                             addJavascriptInterface(bridge, "AndroidPlayer")
-                            loadDataWithBaseURL(
-                                "https://www.youtube.com",
-                                buildYouTubeIframeHtml(),
-                                "text/html",
-                                "UTF-8",
-                                null
-                            )
+                            loadUrl(playerPageUrl)
                             webViewRef = this
                         }
                     }
@@ -262,73 +353,3 @@ fun BoxScope.CornerYouTubePlayer(
 private fun escapeJs(raw: String): String {
     return raw.replace("\\", "\\\\").replace("'", "\\'")
 }
-
-private fun buildYouTubeIframeHtml(): String = """
-<!doctype html>
-<html>
-<head>
-  <meta name="viewport" content="width=device-width,initial-scale=1" />
-  <style>
-    html,body,#player { margin:0; padding:0; width:100%; height:100%; background:#000; overflow:hidden; }
-  </style>
-</head>
-<body>
-  <div id="player"></div>
-  <script src="https://www.youtube.com/iframe_api"></script>
-  <script>
-    var player = null;
-    function onYouTubeIframeAPIReady() {
-      player = new YT.Player('player', {
-        width: '100%',
-        height: '100%',
-        playerVars: {
-          autoplay: 1,
-          controls: 0,
-          rel: 0,
-          playsinline: 1,
-          modestbranding: 1,
-          origin: 'https://www.youtube.com'
-        },
-        events: {
-          onReady: function() { AndroidPlayer.onPlayerReady(); },
-          onStateChange: function(e) {
-            var title = '';
-            try { title = (player.getVideoData() && player.getVideoData().title) || ''; } catch(_) {}
-            AndroidPlayer.onPlayerState(e.data, title);
-            if (e.data === 0 && !isPlaylistMode()) {
-              try { player.seekTo(0); player.playVideo(); } catch(_) {}
-            }
-          },
-          onError: function(e) { AndroidPlayer.onPlayerError(e.data); }
-        }
-      });
-    }
-    var _playlistActive = false;
-    function isPlaylistMode() { return _playlistActive; }
-    window.pcLoadVideo = function(vid) {
-      _playlistActive = false;
-      if (player && player.loadVideoById) {
-        player.loadVideoById(vid);
-      }
-    };
-    window.pcLoadPlaylist = function(pid) {
-      _playlistActive = true;
-      if (player && player.loadPlaylist) {
-        player.loadPlaylist({ list: pid, listType: 'playlist', index: 0 });
-        try { player.setLoop(true); } catch(_) {}
-      }
-    };
-    window.pcTogglePlay = function() {
-      if (!player) return;
-      var s = player.getPlayerState();
-      if (s === 1 || s === 3) player.pauseVideo();
-      else player.playVideo();
-    };
-    window.pcPlay = function() { if (player) player.playVideo(); };
-    window.pcPause = function() { if (player) player.pauseVideo(); };
-    window.pcNext = function() { if (player && player.nextVideo) player.nextVideo(); };
-    window.pcPrev = function() { if (player && player.previousVideo) player.previousVideo(); };
-  </script>
-</body>
-</html>
-""".trimIndent()

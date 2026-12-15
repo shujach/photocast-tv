@@ -30,13 +30,13 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.AddLink
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
-import androidx.compose.material.icons.filled.PlaylistPlay
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
@@ -389,7 +389,7 @@ fun MusicHubScreen(
                                 )
                             } else {
                                 Icon(
-                                    imageVector = if (link.isPlaylist) Icons.Default.PlaylistPlay else Icons.Default.MusicNote,
+                                    imageVector = if (link.isPlaylist) Icons.AutoMirrored.Filled.PlaylistPlay else Icons.Default.MusicNote,
                                     contentDescription = null,
                                     tint = TvColors.Primary,
                                     modifier = Modifier.size(32.dp)

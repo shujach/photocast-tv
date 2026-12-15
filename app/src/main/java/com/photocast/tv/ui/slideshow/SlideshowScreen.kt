@@ -16,6 +16,7 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -45,6 +46,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -72,7 +74,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil.compose.AsyncImage
+import coil.compose.AsyncImagePainter
+import coil.compose.rememberAsyncImagePainter
+import coil.imageLoader
 import coil.request.ImageRequest
 import coil.size.Precision
 import com.photocast.tv.data.db.CachedPhotoEntity
@@ -340,16 +344,30 @@ private fun PhotoSlideFrame(
         1.0f
     }
 
+    val mainReq = remember(uri) {
+        ImageRequest.Builder(context)
+            .data(uri)
+            .size(1920, 1080)
+            .precision(Precision.INEXACT)
+            .build()
+    }
+
+    val painter = rememberAsyncImagePainter(
+        model = mainReq,
+        imageLoader = context.imageLoader
+    )
+    val loadState = painter.state
+
+    LaunchedEffect(loadState) {
+        if (loadState is AsyncImagePainter.State.Error) {
+            delay(2500L)
+            onLoadError()
+        }
+    }
+
     Box(modifier = Modifier.fillMaxSize()) {
-        // Ambient Blurred Backdrop when in Fit mode
-        if (settings.scaleMode == ScaleMode.FIT && settings.ambientBlurredBackdrop) {
-            val blurReq = remember(uri) {
-                ImageRequest.Builder(context)
-                    .data(uri)
-                    .size(96, 54)
-                    .precision(Precision.INEXACT)
-                    .build()
-            }
+        // Ambient Blurred Backdrop when in Fit mode (reuses the same decoded painter!)
+        if (settings.scaleMode == ScaleMode.FIT && settings.ambientBlurredBackdrop && loadState is AsyncImagePainter.State.Success) {
             val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
                 Modifier
                     .fillMaxSize()
@@ -358,10 +376,10 @@ private fun PhotoSlideFrame(
             } else {
                 Modifier
                     .fillMaxSize()
-                    .alpha(0.35f)
+                    .alpha(0.28f)
             }
-            AsyncImage(
-                model = blurReq,
+            Image(
+                painter = painter,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = blurModifier
@@ -373,19 +391,10 @@ private fun PhotoSlideFrame(
             )
         }
 
-        val mainReq = remember(uri) {
-            ImageRequest.Builder(context)
-                .data(uri)
-                .size(1920, 1080)
-                .precision(Precision.INEXACT)
-                .build()
-        }
-
-        AsyncImage(
-            model = mainReq,
+        Image(
+            painter = painter,
             contentDescription = photo.fileName,
             contentScale = if (settings.scaleMode == ScaleMode.FILL) ContentScale.Crop else ContentScale.Fit,
-            onError = { onLoadError() },
             modifier = Modifier
                 .fillMaxSize()
                 .graphicsLayer {
@@ -393,6 +402,31 @@ private fun PhotoSlideFrame(
                     scaleY = scaleAnim
                 }
         )
+
+        when (loadState) {
+            is AsyncImagePainter.State.Loading -> {
+                CircularProgressIndicator(
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(36.dp),
+                    color = TvColors.Primary.copy(alpha = 0.7f),
+                    strokeWidth = 3.dp
+                )
+            }
+            is AsyncImagePainter.State.Error -> {
+                val msg = loadState.result.throwable.message ?: "Unable to decode image"
+                Text(
+                    text = "Skipping ${photo.fileName}: $msg",
+                    color = Color.White,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .background(TvColors.Danger.copy(alpha = 0.85f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                )
+            }
+            else -> Unit
+        }
     }
 }
 
