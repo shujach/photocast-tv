@@ -95,7 +95,6 @@ import com.photocast.tv.ui.components.TvButton
 import com.photocast.tv.ui.components.TvFocusableCard
 import com.photocast.tv.ui.components.TvTextField
 import com.photocast.tv.ui.theme.TvColors
-import java.net.URLEncoder
 import kotlin.math.roundToInt
 
 @Composable
@@ -116,8 +115,6 @@ fun MusicHubScreen(
     var showWebYouTubePicker by remember { mutableStateOf(false) }
     var webInitialUrl by remember { mutableStateOf("https://m.youtube.com/feed/library") }
 
-    val hasApiKey = remember(Unit) { viewModel.getYouTubeApiKey().isNotBlank() }
-
     val voiceLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { res ->
@@ -125,13 +122,7 @@ fun MusicHubScreen(
             val spoken = res.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
             if (!spoken.isNullOrBlank()) {
                 query = spoken
-                if (hasApiKey) {
-                    viewModel.searchYouTubeWithApi(spoken)
-                } else {
-                    val enc = URLEncoder.encode(spoken, "UTF-8")
-                    webInitialUrl = "https://m.youtube.com/results?search_query=$enc"
-                    showWebYouTubePicker = true
-                }
+                viewModel.searchYouTubeWithApi(spoken)
             }
         }
     }
@@ -314,13 +305,8 @@ fun MusicHubScreen(
                         icon = Icons.Default.Search,
                         selected = true,
                         onClick = {
-                            if (hasApiKey && query.isNotBlank()) {
-                                viewModel.searchYouTubeWithApi(query)
-                            } else {
-                                val enc = URLEncoder.encode(query.ifBlank { "relaxing instrumental music" }, "UTF-8")
-                                webInitialUrl = "https://m.youtube.com/results?search_query=$enc"
-                                showWebYouTubePicker = true
-                            }
+                            val q = query.ifBlank { "relaxing instrumental music" }
+                            viewModel.searchYouTubeWithApi(q)
                         }
                     )
                     TvButton(

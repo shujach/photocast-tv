@@ -243,7 +243,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun startLoadWatchdog() {
         watchdogJob?.cancel()
         watchdogJob = viewModelScope.launch {
-            delay(20_000L)
+            delay(35_000L)
             if (!isCurrentPhotoDisplayed &&
                 !_isSlideshowPaused.value &&
                 _currentScreen.value == AppScreen.SLIDESHOW &&
@@ -662,12 +662,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun searchYouTubeWithApi(query: String) {
+        if (query.isBlank()) return
         val key = settingsRepo.getYouTubeApiKey()
-        if (key.isBlank() || query.isBlank()) return
         viewModelScope.launch {
             _isSearching.value = true
             _searchError.value = null
-            searchService.searchWithApiKey(query, key)
+            searchService.search(query, key)
                 .onSuccess { _searchResults.value = it }
                 .onFailure { _searchError.value = it.message ?: "Search failed" }
             _isSearching.value = false

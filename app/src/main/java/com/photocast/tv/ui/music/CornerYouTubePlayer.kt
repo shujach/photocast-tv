@@ -439,8 +439,14 @@ private fun buildIframePlayerHtml(): String = """
           origin: '$APP_EMBED_ORIGIN'
         },
         events: {
-          onReady: function() { AndroidPlayer.onPlayerReady(); },
+          onReady: function() {
+            try { player.setPlaybackQuality('small'); } catch(_) {}
+            AndroidPlayer.onPlayerReady();
+          },
           onStateChange: function(e) {
+            if (e.data === 1 || e.data === 3) {
+              try { player.setPlaybackQuality('small'); } catch(_) {}
+            }
             var title = '';
             try { title = (player.getVideoData() && player.getVideoData().title) || ''; } catch(_) {}
             AndroidPlayer.onPlayerState(e.data, title);
@@ -455,13 +461,13 @@ private fun buildIframePlayerHtml(): String = """
     window.pcLoadVideo = function(vid) {
       _playlistActive = false;
       if (player && player.loadVideoById) {
-        player.loadVideoById(vid);
+        player.loadVideoById({ videoId: vid, suggestedQuality: 'small' });
       }
     };
     window.pcLoadPlaylist = function(pid) {
       _playlistActive = true;
       if (player && player.loadPlaylist) {
-        player.loadPlaylist({ list: pid, listType: 'playlist', index: 0 });
+        player.loadPlaylist({ list: pid, listType: 'playlist', index: 0, suggestedQuality: 'small' });
         try { player.setLoop(true); } catch(_) {}
       }
     };

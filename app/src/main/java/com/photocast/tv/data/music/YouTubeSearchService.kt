@@ -19,6 +19,29 @@ data class YouTubeSearchResult(
 
 class YouTubeSearchService {
 
+    suspend fun search(query: String, apiKey: String): Result<List<YouTubeSearchResult>> {
+        if (apiKey.isNotBlank()) {
+            val apiRes = searchWithApiKey(query, apiKey)
+            if (apiRes.isSuccess && !apiRes.getOrNull().isNullOrEmpty()) {
+                return apiRes
+            }
+        }
+        return searchWithoutApiKey(query)
+    }
+
+    suspend fun searchWithoutApiKey(query: String): Result<List<YouTubeSearchResult>> =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val encodedQ = URLEncoder.encode(query.trim(), "UTF-8")
+                val cookies = YouTubeHtmlParser.getYouTubeCookies()
+                val html = YouTubeHtmlParser.fetchHtml(
+                    "https://www.youtube.com/results?search_query=$encodedQ",
+                    cookies
+                ) ?: throw IllegalStateException("Unable to reach YouTube search")
+                YouTubeHtmlParser.parseItemsFromHtml(html, maxItems = 20)
+            }
+        }
+
     suspend fun searchWithApiKey(query: String, apiKey: String): Result<List<YouTubeSearchResult>> =
         withContext(Dispatchers.IO) {
             runCatching {
