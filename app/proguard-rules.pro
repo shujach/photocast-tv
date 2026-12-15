@@ -8,9 +8,14 @@
 -keep class net.engio.mbassy.** { *; }
 -dontwarn com.hierynomus.**
 -dontwarn org.bouncycastle.**
+-dontwarn net.engio.mbassy.**
+-dontwarn javax.el.**
+-dontwarn com.google.errorprone.annotations.**
 -dontwarn javax.security.**
 -dontwarn javax.naming.**
 -dontwarn org.ietf.jgss.**
+-dontwarn java.lang.instrument.**
+-dontwarn sun.misc.**
 
 # Ktor CIO embedded server
 -keep class io.ktor.** { *; }
