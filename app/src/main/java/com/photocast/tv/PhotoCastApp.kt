@@ -60,7 +60,7 @@ class PhotoCastApp : Application(), ImageLoaderFactory {
             .diskCache {
                 DiskCache.Builder()
                     .directory(cacheDir.resolve("image_cache"))
-                    .maxSizeBytes(250L * 1024L * 1024L)
+                    .maxSizeBytes(512L * 1024L * 1024L)
                     .build()
             }
             .crossfade(false)

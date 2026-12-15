@@ -527,7 +527,7 @@ private fun QuickControlBar(
 
         Spacer(Modifier.height(10.dp))
 
-        // Row 2: Music & App Navigation
+        // Row 2: Music & App Navigation (Music Hub placed right next to Play/Pause Music)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -539,6 +539,12 @@ private fun QuickControlBar(
                 text = if (isMusicPlaying) "Pause Music" else "Play Music",
                 icon = Icons.Default.MusicNote,
                 onClick = { onInteract(); viewModel.toggleMusicPlayPause() }
+            )
+            TvButton(
+                text = "Music Hub",
+                icon = Icons.Default.MusicNote,
+                accent = true,
+                onClick = { onClose(); viewModel.navigateTo(AppScreen.MUSIC) }
             )
             TvButton(
                 text = "Next Song",
@@ -558,12 +564,6 @@ private fun QuickControlBar(
                 text = "Sources",
                 icon = Icons.Default.FolderOpen,
                 onClick = { onClose(); viewModel.navigateTo(AppScreen.SOURCES) }
-            )
-            TvButton(
-                text = "Music Hub",
-                icon = Icons.Default.MusicNote,
-                accent = true,
-                onClick = { onClose(); viewModel.navigateTo(AppScreen.MUSIC) }
             )
             TvButton(
                 text = "Phone QR",

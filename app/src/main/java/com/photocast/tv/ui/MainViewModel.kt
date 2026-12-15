@@ -155,6 +155,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _isLoadingProfile = MutableStateFlow(false)
     val isLoadingProfile: StateFlow<Boolean> = _isLoadingProfile.asStateFlow()
 
+    private val _categoryResults = MutableStateFlow<Map<String, List<YouTubeSearchResult>>>(emptyMap())
+    val categoryResults: StateFlow<Map<String, List<YouTubeSearchResult>>> = _categoryResults.asStateFlow()
+
     private var timerJob: Job? = null
     private var watchdogJob: Job? = null
     private var preloadJob: Job? = null
@@ -267,14 +270,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         isCurrentPhotoDisplayed = true
         watchdogJob?.cancel()
         preloadJob?.cancel()
-        preloadJob = viewModelScope.launch {
-            // Give YouTube Wi-Fi stream breathing room before pre-fetching next SMB photo
-            delay(2000L)
-            if (isCurrentPhotoDisplayed && _currentScreen.value == AppScreen.SLIDESHOW) {
-                preloadUpcomingPhoto()
+        val cfg = settings.value
+        val shouldPreload = !_isMusicPlaying.value || cfg.slideDurationSeconds >= 10
+        if (shouldPreload) {
+            preloadJob = viewModelScope.launch {
+                delay(if (_isMusicPlaying.value) 3500L else 1200L)
+                if (isCurrentPhotoDisplayed && _currentScreen.value == AppScreen.SLIDESHOW) {
+                    preloadUpcomingPhoto()
+                }
             }
         }
-        scheduleAdvanceAfterDisplay(settings.value)
+        scheduleAdvanceAfterDisplay(cfg)
     }
 
     fun advanceNextPhoto() {
@@ -689,6 +695,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             searchService.search(query, key)
                 .onSuccess { _searchResults.value = it }
                 .onFailure { _searchError.value = it.message ?: "Search failed" }
+            _isSearching.value = false
+        }
+    }
+
+    fun loadMusicCategory(tabKey: String, query: String) {
+        if (_categoryResults.value.containsKey(tabKey)) return
+        val key = settingsRepo.getYouTubeApiKey()
+        viewModelScope.launch {
+            _isSearching.value = true
+            _searchError.value = null
+            searchService.search(query, key)
+                .onSuccess { list ->
+                    _categoryResults.value = _categoryResults.value + (tabKey to list)
+                }
+                .onFailure { _searchError.value = it.message ?: "Unable to load $tabKey" }
             _isSearching.value = false
         }
     }

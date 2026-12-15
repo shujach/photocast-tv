@@ -256,7 +256,22 @@ class SmbClientManager(
                             EnumSet.of(SMB2CreateOptions.FILE_NON_DIRECTORY_FILE)
                         )
                         smbFile.use { file ->
-                            return file.inputStream.use { it.readBytes() }
+                            file.inputStream.use { stream ->
+                                val out = java.io.ByteArrayOutputStream()
+                                val buf = ByteArray(64 * 1024)
+                                var chunkCount = 0
+                                while (true) {
+                                    val n = stream.read(buf)
+                                    if (n <= 0) break
+                                    out.write(buf, 0, n)
+                                    chunkCount++
+                                    // Brief yield every 512 KB so background YouTube audio doesn't starve on 2.4 GHz Wi-Fi
+                                    if (chunkCount % 8 == 0) {
+                                        try { Thread.sleep(2) } catch (_: InterruptedException) {}
+                                    }
+                                }
+                                return out.toByteArray()
+                            }
                         }
                     }
                 }
