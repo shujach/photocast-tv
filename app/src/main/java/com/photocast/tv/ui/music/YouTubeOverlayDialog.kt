@@ -17,7 +17,6 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Security
-import androidx.compose.material.icons.filled.SettingsRemote
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.Icon
@@ -60,7 +59,6 @@ fun YouTubeOverlayDialog(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var hasOverlayPermission by remember { mutableStateOf(OverlayController.canDrawOverlays(context)) }
-    var hasRemoteService by remember { mutableStateOf(OverlayController.isRemoteServiceEnabled(context)) }
     val ytInstalled = remember { OverlayController.isYouTubeTvInstalled(context) }
     val isOverlayRunning by OverlayController.isServiceRunning.collectAsState()
     val primaryFocus = remember { FocusRequester() }
@@ -69,7 +67,6 @@ fun YouTubeOverlayDialog(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 hasOverlayPermission = OverlayController.canDrawOverlays(context)
-                hasRemoteService = OverlayController.isRemoteServiceEnabled(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -279,57 +276,19 @@ fun YouTubeOverlayDialog(
                         .fillMaxWidth()
                         .background(TvColors.Background, RoundedCornerShape(12.dp))
                         .padding(14.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    if (hasRemoteService) {
-                        Text(
-                            text = "TV Remote Overlay Controls: Enabled",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = TvColors.Success,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "• While Slideshow shows: Press OK / Back / Down for on-screen bar (See YouTube 30s/60s/Stay, Prev/Pause/Next Photo, YT Play/Next, Stop Overlay), or Left/Right to skip photos.\n• While YouTube shows: Timer auto-returns to photos, or press MENU / INFO (or Phone Remote at $companionUrl).",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TvColors.TextSecondary
-                        )
-                    } else {
-                        Text(
-                            text = "Optional: Enable TV Remote Control Over Overlay",
-                            style = MaterialTheme.typography.labelLarge,
-                            color = TvColors.Accent,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                        Text(
-                            text = "Turn on 'PhotoCast TV Remote Control' in Accessibility Settings so pressing OK / Back / Left / Right on your TV remote controls or hides the overlay directly without needing your phone.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = TvColors.TextSecondary
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            TvButton(
-                                text = "Enable TV Remote (Accessibility)",
-                                icon = Icons.Default.SettingsRemote,
-                                accent = true,
-                                onClick = {
-                                    if (!OverlayController.openAccessibilitySettings(context)) {
-                                        onShowToast("Open TV Settings → System → Accessibility")
-                                    }
-                                }
-                            )
-                            TvButton(
-                                text = "App Info (If Restricted)",
-                                icon = Icons.Default.Security,
-                                onClick = {
-                                    OverlayController.openAppInfoSettings(context)
-                                }
-                            )
-                        }
-                        Text(
-                            text = "If Android 13/14 TV says 'Restricted setting', open App Info → 'Allow restricted settings' first, or use Phone Remote at $companionUrl.",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = TvColors.TextSecondary
-                        )
-                    }
+                    Text(
+                        text = "TV Remote & Phone Controls (Built In):",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = TvColors.Accent,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = "• While Slideshow shows: Press OK / Back / Down for on-screen controls (See YouTube 30s/60s/Stay, Prev/Pause/Next Photo, YT Play/Next, Stop Overlay), or Left/Right to skip photos.\n• While YouTube shows: Your pick timer returns to photos automatically, or tap Show Slideshow anytime on Phone Remote ($companionUrl).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = TvColors.TextSecondary
+                    )
                 }
 
                 if (isOverlayRunning) {

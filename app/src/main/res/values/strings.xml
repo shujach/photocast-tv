@@ -2,6 +2,4 @@
 <resources>
     <string name="app_name">PhotoCast TV</string>
     <string name="screensaver_name">PhotoCast TV Slideshow</string>
-    <string name="accessibility_service_label">PhotoCast TV Remote Control</string>
-    <string name="accessibility_service_description">Lets your TV remote open slideshow controls, skip photos, and show/hide the overlay while YouTube TV plays underneath.</string>
 </resources>

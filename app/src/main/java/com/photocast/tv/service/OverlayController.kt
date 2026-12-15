@@ -65,47 +65,6 @@ object OverlayController {
 
     fun canDrawOverlays(context: Context): Boolean = Settings.canDrawOverlays(context)
 
-    fun isRemoteServiceEnabled(context: Context): Boolean {
-        val enabled = Settings.Secure.getString(
-            context.contentResolver,
-            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
-        ).orEmpty()
-        val fullId = "${context.packageName}/${PhotoCastRemoteService::class.java.name}"
-        val shortId = "${context.packageName}/.service.${PhotoCastRemoteService::class.java.simpleName}"
-        return enabled.split(':').any { it.equals(fullId, ignoreCase = true) || it.equals(shortId, ignoreCase = true) }
-    }
-
-    fun openAccessibilitySettings(context: Context): Boolean {
-        val packageUri = Uri.parse("package:${context.packageName}")
-        val candidates = listOf(
-            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
-            Intent(Settings.ACTION_SETTINGS),
-            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri)
-        )
-        for (intent in candidates) {
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            val launched = runCatching {
-                context.startActivity(intent)
-                true
-            }.getOrDefault(false)
-            if (launched) return true
-        }
-        return false
-    }
-
-    fun openAppInfoSettings(context: Context): Boolean {
-        val intent = Intent(
-            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
-            Uri.parse("package:${context.packageName}")
-        ).apply {
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-        }
-        return runCatching {
-            context.startActivity(intent)
-            true
-        }.getOrDefault(false)
-    }
-
     fun dispatchMediaKey(context: Context, keyCode: Int) {
         val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
         val now = SystemClock.uptimeMillis()

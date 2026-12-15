@@ -89,6 +89,7 @@ class SlideshowOverlayService : Service() {
     private var slideLoopJob: Job? = null
     private var preloadJob: Job? = null
     private var controlBarAutoHideJob: Job? = null
+    private val consumedDownKeys = mutableSetOf<Int>()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -194,15 +195,60 @@ class SlideshowOverlayService : Service() {
 
         rootView = object : FrameLayout(this) {
             override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                val keyCode = event.keyCode
+                if (event.action == KeyEvent.ACTION_UP && consumedDownKeys.remove(keyCode)) {
+                    return true
+                }
                 if (OverlayController.isControlBarOpen.value) {
                     resetControlBarAutoHide()
-                    if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
+                    if (event.action == KeyEvent.ACTION_DOWN && keyCode == KeyEvent.KEYCODE_BACK) {
+                        consumedDownKeys.add(keyCode)
                         OverlayController.sendCommand(OverlayCommand.CloseControlBar)
                         return true
+                    }
+                    return super.dispatchKeyEvent(event)
+                }
+                if (OverlayController.isOverlayVisible.value &&
+                    !OverlayController.isActivityInForeground.value &&
+                    event.action == KeyEvent.ACTION_DOWN
+                ) {
+                    return when (keyCode) {
+                        KeyEvent.KEYCODE_DPAD_LEFT -> {
+                            if (event.repeatCount == 0) {
+                                OverlayController.sendCommand(OverlayCommand.PrevPhoto)
+                            }
+                            consumedDownKeys.add(keyCode)
+                            true
+                        }
+                        KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                            if (event.repeatCount == 0) {
+                                OverlayController.sendCommand(OverlayCommand.NextPhoto)
+                            }
+                            consumedDownKeys.add(keyCode)
+                            true
+                        }
+                        KeyEvent.KEYCODE_DPAD_CENTER,
+                        KeyEvent.KEYCODE_ENTER,
+                        KeyEvent.KEYCODE_NUMPAD_ENTER,
+                        KeyEvent.KEYCODE_BACK,
+                        KeyEvent.KEYCODE_DPAD_UP,
+                        KeyEvent.KEYCODE_DPAD_DOWN,
+                        KeyEvent.KEYCODE_MENU,
+                        KeyEvent.KEYCODE_INFO -> {
+                            if (event.repeatCount == 0) {
+                                OverlayController.sendCommand(OverlayCommand.OpenControlBar)
+                            }
+                            consumedDownKeys.add(keyCode)
+                            true
+                        }
+                        else -> super.dispatchKeyEvent(event)
                     }
                 }
                 return super.dispatchKeyEvent(event)
             }
+        }.apply {
+            isFocusable = true
+            isFocusableInTouchMode = true
         }
 
         slideshowContainer = FrameLayout(this).apply {
@@ -656,22 +702,20 @@ class SlideshowOverlayService : Service() {
             layoutParams.gravity = Gravity.TOP or Gravity.START
             layoutParams.x = 0
             layoutParams.y = 0
+            layoutParams.flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
             if (state.controlBarOpen) {
                 controlBarContainer.visibility = View.VISIBLE
                 controlBarContainer.bringToFront()
                 pausePhotosBtn.text = if (state.paused) "Resume Photos" else "Pause Photos"
-                layoutParams.flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
             } else {
                 controlBarContainer.visibility = View.GONE
-                layoutParams.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
             }
             runCatching { windowManager.updateViewLayout(rootView, layoutParams) }
             if (state.controlBarOpen && !wasBarVisible) {
                 primaryControlBtn.post { primaryControlBtn.requestFocus() }
+            } else if (!state.controlBarOpen) {
+                rootView.post { rootView.requestFocus() }
             }
             return
         } else {
@@ -682,7 +726,7 @@ class SlideshowOverlayService : Service() {
             statusPill.text = if (state.countdown > 0) {
                 "PhotoCast Overlay in ${state.countdown}s"
             } else {
-                "PhotoCast Hidden • Press MENU/INFO or Phone"
+                "PhotoCast Hidden • Use Phone or Re-open App"
             }
             layoutParams.width = WindowManager.LayoutParams.WRAP_CONTENT
             layoutParams.height = WindowManager.LayoutParams.WRAP_CONTENT
