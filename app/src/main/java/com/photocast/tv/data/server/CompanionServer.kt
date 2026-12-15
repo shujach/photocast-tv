@@ -207,6 +207,19 @@ class CompanionServer(private val context: Context) {
   </div>
 
   <div class="card">
+    <h2>🪟 YouTube TV Overlay Mode</h2>
+    <p class="hint">When using the built-in YouTube TV app, hide or show the photo slideshow from here without interrupting YouTube.</p>
+    <div class="row" style="margin-bottom:8px;">
+      <button onclick="ctrl('overlay_show')">▶ Show Slideshow</button>
+      <button class="sec" onclick="ctrl('overlay_hide')">👁 Hide (See YouTube)</button>
+    </div>
+    <div class="row">
+      <button class="sec" onclick="ctrl('overlay_plus30')">⏱ +30s Pick Timer</button>
+      <button class="sec" style="background:#7f1d1d;" onclick="ctrl('overlay_stop')">⏹ Stop Overlay</button>
+    </div>
+  </div>
+
+  <div class="card">
     <h2>🎮 Quick TV Controls</h2>
     <div class="row3" style="margin-bottom:8px;">
       <button class="sec" onclick="ctrl('photo_prev')">⏮ Photo</button>

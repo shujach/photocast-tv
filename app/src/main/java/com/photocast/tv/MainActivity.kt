@@ -10,10 +10,16 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -22,14 +28,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.photocast.tv.service.OverlayController
 import com.photocast.tv.ui.AppScreen
 import com.photocast.tv.ui.MainViewModel
 import com.photocast.tv.ui.companion.PhoneCompanionScreen
+import com.photocast.tv.ui.components.TvButton
 import com.photocast.tv.ui.music.CornerYouTubePlayer
 import com.photocast.tv.ui.music.MusicHubScreen
 import com.photocast.tv.ui.settings.SettingsScreen
@@ -57,6 +66,18 @@ class MainActivity : ComponentActivity() {
                 PhotoCastRoot(viewModel = viewModel)
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        OverlayController.setActivityInForeground(true)
+        viewModel.setActivityInForeground(true)
+    }
+
+    override fun onPause() {
+        OverlayController.setActivityInForeground(false)
+        viewModel.setActivityInForeground(false)
+        super.onPause()
     }
 
     companion object {
@@ -92,6 +113,8 @@ private fun PhotoCastRoot(viewModel: MainViewModel) {
     val ytProfile by viewModel.ytProfile.collectAsState()
     val isLoadingProfile by viewModel.isLoadingProfile.collectAsState()
     val categoryResults by viewModel.categoryResults.collectAsState()
+    val isOverlayRunning by OverlayController.isServiceRunning.collectAsState()
+    val context = LocalContext.current
 
     BackHandler(enabled = screen != AppScreen.SLIDESHOW) {
         viewModel.navigateTo(AppScreen.SLIDESHOW)
@@ -165,6 +188,50 @@ private fun PhotoCastRoot(viewModel: MainViewModel) {
             onPlaybackStateChanged = viewModel::onPlayerPlaybackStateChanged,
             onEmbedError = viewModel::onPlayerEmbedError
         )
+
+        // Overlay Mode status bar when user returns to PhotoCast TV
+        AnimatedVisibility(
+            visible = isOverlayRunning,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .padding(top = 18.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .background(TvColors.Surface.copy(alpha = 0.95f), RoundedCornerShape(14.dp))
+                    .border(1.5.dp, TvColors.Accent.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "YouTube TV Overlay Active",
+                    color = TvColors.TextPrimary,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                TvButton(
+                    text = "Open YouTube TV",
+                    icon = Icons.Default.Tv,
+                    accent = true,
+                    onClick = {
+                        viewModel.pauseEmbeddedMusic()
+                        OverlayController.launchYouTubeTvApp(context)
+                    }
+                )
+                TvButton(
+                    text = "Stop Overlay",
+                    icon = Icons.Default.Stop,
+                    danger = true,
+                    onClick = {
+                        OverlayController.stopOverlay(context)
+                        viewModel.showToast("Overlay stopped")
+                    }
+                )
+            }
+        }
 
         // Floating toast feedback pill
         AnimatedVisibility(

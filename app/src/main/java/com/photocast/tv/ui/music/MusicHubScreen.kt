@@ -48,6 +48,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Mouse
 import androidx.compose.material.icons.filled.MusicNote
@@ -65,6 +66,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -138,6 +140,8 @@ fun MusicHubScreen(
 
     var showWebYouTubePicker by remember { mutableStateOf(false) }
     var webInitialUrl by remember { mutableStateOf("https://m.youtube.com/feed/library") }
+    var showOverlayDialog by remember { mutableStateOf(false) }
+    val activePhotos by viewModel.activePhotos.collectAsState()
 
     val voiceLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
@@ -167,6 +171,16 @@ fun MusicHubScreen(
             }
         )
         return
+    }
+
+    if (showOverlayDialog) {
+        YouTubeOverlayDialog(
+            companionUrl = viewModel.getCompanionUrl(),
+            activePhotoCount = activePhotos.size,
+            onPauseEmbeddedMusic = viewModel::pauseEmbeddedMusic,
+            onShowToast = viewModel::showToast,
+            onDismiss = { showOverlayDialog = false }
+        )
     }
 
     LazyColumn(
@@ -236,6 +250,12 @@ fun MusicHubScreen(
                         }
                     )
                     TvButton(
+                        text = "YT TV Overlay",
+                        icon = Icons.Default.Layers,
+                        accent = true,
+                        onClick = { showOverlayDialog = true }
+                    )
+                    TvButton(
                         text = "Browse YT",
                         icon = Icons.Default.Tv,
                         onClick = {
@@ -246,7 +266,6 @@ fun MusicHubScreen(
                     TvButton(
                         text = "Phone QR",
                         icon = Icons.Default.QrCode2,
-                        accent = true,
                         onClick = { viewModel.navigateTo(AppScreen.COMPANION) }
                     )
                 }

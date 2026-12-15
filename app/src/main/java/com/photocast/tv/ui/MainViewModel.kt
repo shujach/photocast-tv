@@ -24,6 +24,7 @@ import com.photocast.tv.data.prefs.AppSettings
 import com.photocast.tv.data.server.CompanionCommand
 import com.photocast.tv.data.smb.SmbTestResult
 import com.photocast.tv.data.update.ReleaseInfo
+import com.photocast.tv.service.OverlayController
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -164,6 +165,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var sleepJob: Job? = null
     private var startupInitialized = false
     private var isCurrentPhotoDisplayed = false
+    private var isActivityInForeground = true
 
     init {
         companionServer.start()
@@ -211,6 +213,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setActivityInForeground(inForeground: Boolean) {
+        isActivityInForeground = inForeground
+        if (!inForeground) {
+            timerJob?.cancel()
+            watchdogJob?.cancel()
+            preloadJob?.cancel()
+        } else if (_currentScreen.value == AppScreen.SLIDESHOW && _currentPhoto.value != null && isCurrentPhotoDisplayed) {
+            scheduleAdvanceAfterDisplay(settings.value)
+        }
+    }
+
+    fun pauseEmbeddedMusic() {
+        _playerCommands.tryEmit(PlayerCommand.Pause)
+    }
+
     fun navigateTo(screen: AppScreen) {
         _currentScreen.value = screen
         if (screen == AppScreen.SLIDESHOW && _currentPhoto.value != null && isCurrentPhotoDisplayed) {
@@ -240,9 +257,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun scheduleAdvanceAfterDisplay(cfg: AppSettings) {
         timerJob?.cancel()
+        if (!isActivityInForeground) return
         timerJob = viewModelScope.launch {
             delay(cfg.slideDurationSeconds.coerceAtLeast(3) * 1000L)
-            if (!_isSlideshowPaused.value &&
+            if (isActivityInForeground &&
+                !_isSlideshowPaused.value &&
                 _currentScreen.value == AppScreen.SLIDESHOW &&
                 activePhotos.value.isNotEmpty()
             ) {
@@ -253,9 +272,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun startLoadWatchdog() {
         watchdogJob?.cancel()
+        if (!isActivityInForeground) return
         watchdogJob = viewModelScope.launch {
             delay(35_000L)
-            if (!isCurrentPhotoDisplayed &&
+            if (isActivityInForeground &&
+                !isCurrentPhotoDisplayed &&
                 !_isSlideshowPaused.value &&
                 _currentScreen.value == AppScreen.SLIDESHOW &&
                 activePhotos.value.isNotEmpty()
@@ -270,12 +291,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         isCurrentPhotoDisplayed = true
         watchdogJob?.cancel()
         preloadJob?.cancel()
+        if (!isActivityInForeground) return
         val cfg = settings.value
         val shouldPreload = !_isMusicPlaying.value || cfg.slideDurationSeconds >= 10
         if (shouldPreload) {
             preloadJob = viewModelScope.launch {
                 delay(if (_isMusicPlaying.value) 3500L else 1200L)
-                if (isCurrentPhotoDisplayed && _currentScreen.value == AppScreen.SLIDESHOW) {
+                if (isActivityInForeground && isCurrentPhotoDisplayed && _currentScreen.value == AppScreen.SLIDESHOW) {
                     preloadUpcomingPhoto()
                 }
             }
@@ -722,13 +744,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 addAndPlayYouTubeUrl(cmd.url, cmd.title, cmd.playNow)
             }
             is CompanionCommand.RemoteAction -> {
+                val overlayOwnsPhotos = OverlayController.isServiceRunning.value && !isActivityInForeground
                 when (cmd.action) {
                     "music_toggle" -> toggleMusicPlayPause()
                     "music_next" -> nextSong()
                     "music_move" -> movePlayerCorner()
-                    "photo_next" -> advanceNextPhoto()
-                    "photo_prev" -> goPreviousPhoto()
-                    "photo_toggle" -> toggleSlideshowPause()
+                    "photo_next" -> if (!overlayOwnsPhotos) advanceNextPhoto()
+                    "photo_prev" -> if (!overlayOwnsPhotos) goPreviousPhoto()
+                    "photo_toggle" -> if (!overlayOwnsPhotos) toggleSlideshowPause()
                 }
             }
             is CompanionCommand.AddSmbSource -> {
@@ -805,7 +828,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
-        companionServer.stop()
+        if (!OverlayController.isServiceRunning.value) {
+            companionServer.stop()
+        }
         super.onCleared()
     }
 

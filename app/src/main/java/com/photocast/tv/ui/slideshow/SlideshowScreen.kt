@@ -38,6 +38,7 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -92,6 +93,7 @@ import com.photocast.tv.data.prefs.AppSettings
 import com.photocast.tv.ui.AppScreen
 import com.photocast.tv.ui.MainViewModel
 import com.photocast.tv.ui.components.TvButton
+import com.photocast.tv.ui.music.YouTubeOverlayDialog
 import com.photocast.tv.ui.theme.TvColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeoutOrNull
@@ -119,6 +121,7 @@ fun SlideshowScreen(
     sleepRemainingSec: Int
 ) {
     var showQuickBar by remember { mutableStateOf(false) }
+    var showOverlayDialog by remember { mutableStateOf(false) }
     var lastInteractionMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
     val canvasFocusRequester = remember { FocusRequester() }
 
@@ -132,8 +135,8 @@ fun SlideshowScreen(
     }
 
     // Auto-hide quick bar after 10 seconds of inactivity
-    LaunchedEffect(showQuickBar, lastInteractionMs) {
-        if (showQuickBar) {
+    LaunchedEffect(showQuickBar, lastInteractionMs, showOverlayDialog) {
+        if (showQuickBar && !showOverlayDialog) {
             delay(10_000L)
             showQuickBar = false
         }
@@ -384,7 +387,21 @@ fun SlideshowScreen(
                 isSlideshowPaused = isSlideshowPaused,
                 isMusicPlaying = isMusicPlaying,
                 onInteract = { lastInteractionMs = System.currentTimeMillis() },
-                onClose = { showQuickBar = false }
+                onClose = { showQuickBar = false },
+                onOpenOverlayDialog = {
+                    showQuickBar = false
+                    showOverlayDialog = true
+                }
+            )
+        }
+
+        if (showOverlayDialog) {
+            YouTubeOverlayDialog(
+                companionUrl = viewModel.getCompanionUrl(),
+                activePhotoCount = totalActivePhotos,
+                onPauseEmbeddedMusic = viewModel::pauseEmbeddedMusic,
+                onShowToast = viewModel::showToast,
+                onDismiss = { showOverlayDialog = false }
             )
         }
     }
@@ -460,7 +477,8 @@ private fun QuickControlBar(
     isSlideshowPaused: Boolean,
     isMusicPlaying: Boolean,
     onInteract: () -> Unit,
-    onClose: () -> Unit
+    onClose: () -> Unit,
+    onOpenOverlayDialog: () -> Unit
 ) {
     val firstFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
@@ -545,6 +563,11 @@ private fun QuickControlBar(
                 icon = Icons.Default.MusicNote,
                 accent = true,
                 onClick = { onClose(); viewModel.navigateTo(AppScreen.MUSIC) }
+            )
+            TvButton(
+                text = "YT TV Overlay",
+                icon = Icons.Default.Layers,
+                onClick = { onOpenOverlayDialog() }
             )
             TvButton(
                 text = "Next Song",
