@@ -10,18 +10,23 @@ import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
 import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowManager
 import android.view.animation.DecelerateInterpolator
 import android.view.animation.LinearInterpolator
+import android.widget.Button
 import android.widget.FrameLayout
+import android.widget.HorizontalScrollView
 import android.widget.ImageView
+import android.widget.LinearLayout
 import android.widget.TextClock
 import android.widget.TextView
 import androidx.core.app.NotificationCompat
@@ -71,6 +76,9 @@ class SlideshowOverlayService : Service() {
     private lateinit var clockView: TextClock
     private lateinit var filenameView: TextView
     private lateinit var statusPill: TextView
+    private lateinit var controlBarContainer: LinearLayout
+    private lateinit var primaryControlBtn: Button
+    private lateinit var pausePhotosBtn: Button
     private lateinit var layoutParams: WindowManager.LayoutParams
 
     private var windowAttached = false
@@ -80,6 +88,7 @@ class SlideshowOverlayService : Service() {
     private var countdownJob: Job? = null
     private var slideLoopJob: Job? = null
     private var preloadJob: Job? = null
+    private var controlBarAutoHideJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -95,7 +104,13 @@ class SlideshowOverlayService : Service() {
         app?.companionServer?.start()
 
         setupOverlayWindow()
-        OverlayController.updateServiceState(running = true, visible = false, countdown = 0, paused = false)
+        OverlayController.updateServiceState(
+            running = true,
+            visible = false,
+            countdown = 0,
+            paused = false,
+            controlBarOpen = false
+        )
 
         observeLibraryAndSettings(app)
         observeVisibilityAndCommands(app)
@@ -115,12 +130,19 @@ class SlideshowOverlayService : Service() {
         countdownJob?.cancel()
         slideLoopJob?.cancel()
         preloadJob?.cancel()
+        controlBarAutoHideJob?.cancel()
         serviceScope.cancel()
         if (windowAttached) {
             runCatching { windowManager.removeViewImmediate(rootView) }
             windowAttached = false
         }
-        OverlayController.updateServiceState(running = false, visible = false, countdown = 0, paused = false)
+        OverlayController.updateServiceState(
+            running = false,
+            visible = false,
+            countdown = 0,
+            paused = false,
+            controlBarOpen = false
+        )
         super.onDestroy()
     }
 
@@ -170,7 +192,18 @@ class SlideshowOverlayService : Service() {
     private fun setupOverlayWindow() {
         windowManager = getSystemService(WINDOW_SERVICE) as WindowManager
 
-        rootView = FrameLayout(this)
+        rootView = object : FrameLayout(this) {
+            override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+                if (OverlayController.isControlBarOpen.value) {
+                    resetControlBarAutoHide()
+                    if (event.action == KeyEvent.ACTION_DOWN && event.keyCode == KeyEvent.KEYCODE_BACK) {
+                        OverlayController.sendCommand(OverlayCommand.CloseControlBar)
+                        return true
+                    }
+                }
+                return super.dispatchKeyEvent(event)
+            }
+        }
 
         slideshowContainer = FrameLayout(this).apply {
             setBackgroundColor(Color.BLACK)
@@ -255,6 +288,9 @@ class SlideshowOverlayService : Service() {
             )
         }
 
+        controlBarContainer = buildControlBar()
+        slideshowContainer.addView(controlBarContainer)
+
         rootView.addView(slideshowContainer)
         rootView.addView(statusPill)
 
@@ -274,6 +310,144 @@ class SlideshowOverlayService : Service() {
 
         windowManager.addView(rootView, layoutParams)
         windowAttached = true
+    }
+
+    private fun buildControlBar(): LinearLayout {
+        val bar = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(0xEA0B1120.toInt())
+            setPadding(36, 20, 36, 24)
+            visibility = View.GONE
+            layoutParams = FrameLayout.LayoutParams(
+                FrameLayout.LayoutParams.MATCH_PARENT,
+                FrameLayout.LayoutParams.WRAP_CONTENT,
+                Gravity.BOTTOM
+            )
+        }
+
+        val hint = TextView(this).apply {
+            text = "PhotoCast Overlay Controls  •  Press Back or Dismiss to hide bar"
+            setTextColor(0xFFCBD5E1.toInt())
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f)
+            setPadding(4, 0, 4, 12)
+        }
+        bar.addView(hint)
+
+        val scroller = HorizontalScrollView(this).apply {
+            isHorizontalScrollBarEnabled = false
+            isFocusable = false
+        }
+        val row = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+
+        primaryControlBtn = makeOverlayButton("See YouTube (30s)", accent = true) {
+            OverlayController.updateServiceState(controlBarOpen = false)
+            applyDelayMode(30)
+        }
+        row.addView(primaryControlBtn)
+
+        row.addView(makeOverlayButton("See YouTube (60s)") {
+            OverlayController.updateServiceState(controlBarOpen = false)
+            applyDelayMode(60)
+        })
+        row.addView(makeOverlayButton("See YouTube (Stay)") {
+            OverlayController.updateServiceState(visible = false, countdown = 0, controlBarOpen = false)
+        })
+        row.addView(makeOverlayButton("Prev Photo") {
+            stepManualSlide(forward = false)
+        })
+        pausePhotosBtn = makeOverlayButton("Pause Photos") {
+            val nextPaused = !OverlayController.isPaused.value
+            OverlayController.updateServiceState(paused = nextPaused)
+            pausePhotosBtn.text = if (nextPaused) "Resume Photos" else "Pause Photos"
+        }
+        row.addView(pausePhotosBtn)
+        row.addView(makeOverlayButton("Next Photo") {
+            stepManualSlide(forward = true)
+        })
+        row.addView(makeOverlayButton("YT Play/Pause") {
+            OverlayController.dispatchMediaKey(this, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        })
+        row.addView(makeOverlayButton("YT Next") {
+            OverlayController.dispatchMediaKey(this, KeyEvent.KEYCODE_MEDIA_NEXT)
+        })
+        row.addView(makeOverlayButton("Stop Overlay", danger = true) {
+            stopSelf()
+        })
+        row.addView(makeOverlayButton("Dismiss Bar") {
+            OverlayController.sendCommand(OverlayCommand.CloseControlBar)
+        })
+
+        scroller.addView(row)
+        bar.addView(scroller)
+        return bar
+    }
+
+    private fun makeOverlayButton(
+        label: String,
+        accent: Boolean = false,
+        danger: Boolean = false,
+        onClick: () -> Unit
+    ): Button {
+        val normalColor = when {
+            danger -> 0xFF7F1D1D.toInt()
+            accent -> 0xFF2563EB.toInt()
+            else -> 0xFF1E293B.toInt()
+        }
+        val focusedColor = when {
+            danger -> 0xFFDC2626.toInt()
+            accent -> 0xFF3B82F6.toInt()
+            else -> 0xFF4F8EF7.toInt()
+        }
+        val normalBg = GradientDrawable().apply {
+            setColor(normalColor)
+            setStroke(2, 0x44FFFFFF)
+            cornerRadius = 16f
+        }
+        val focusedBg = GradientDrawable().apply {
+            setColor(focusedColor)
+            setStroke(4, Color.WHITE)
+            cornerRadius = 16f
+        }
+        val states = StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), focusedBg)
+            addState(intArrayOf(android.R.attr.state_pressed), focusedBg)
+            addState(intArrayOf(), normalBg)
+        }
+        return Button(this).apply {
+            text = label
+            isAllCaps = false
+            setTextColor(Color.WHITE)
+            setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f)
+            setPadding(24, 14, 24, 14)
+            background = states
+            isFocusable = true
+            isFocusableInTouchMode = true
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                setMargins(0, 0, 14, 0)
+            }
+            setOnFocusChangeListener { _, hasFocus ->
+                if (hasFocus) resetControlBarAutoHide()
+            }
+            setOnClickListener {
+                resetControlBarAutoHide()
+                onClick()
+            }
+        }
+    }
+
+    private fun resetControlBarAutoHide() {
+        controlBarAutoHideJob?.cancel()
+        if (!OverlayController.isControlBarOpen.value) return
+        controlBarAutoHideJob = serviceScope.launch {
+            delay(12_000L)
+            OverlayController.updateServiceState(controlBarOpen = false)
+        }
     }
 
     private fun observeLibraryAndSettings(app: PhotoCastApp?) {
@@ -302,9 +476,10 @@ class SlideshowOverlayService : Service() {
                 OverlayController.isActivityInForeground,
                 OverlayController.isOverlayVisible,
                 OverlayController.countdownSeconds,
-                OverlayController.isPaused
-            ) { inFg, visible, countdown, paused ->
-                WindowUiState(inFg, visible, countdown, paused)
+                OverlayController.isPaused,
+                OverlayController.isControlBarOpen
+            ) { inFg, visible, countdown, paused, barOpen ->
+                WindowUiState(inFg, visible, countdown, paused, barOpen)
             }.collectLatest { state ->
                 applyWindowLayout(state)
                 if (state.visible && !state.inForeground && !state.paused) {
@@ -321,16 +496,18 @@ class SlideshowOverlayService : Service() {
                 when (cmd) {
                     OverlayCommand.ShowNow -> {
                         countdownJob?.cancel()
-                        OverlayController.updateServiceState(visible = true, countdown = 0)
+                        OverlayController.updateServiceState(visible = true, countdown = 0, controlBarOpen = false)
                     }
                     OverlayCommand.HideOverlay -> {
                         countdownJob?.cancel()
-                        OverlayController.updateServiceState(visible = false, countdown = 0)
+                        controlBarAutoHideJob?.cancel()
+                        OverlayController.updateServiceState(visible = false, countdown = 0, controlBarOpen = false)
                     }
                     OverlayCommand.ToggleVisible -> {
                         countdownJob?.cancel()
+                        controlBarAutoHideJob?.cancel()
                         val next = !OverlayController.isOverlayVisible.value
-                        OverlayController.updateServiceState(visible = next, countdown = 0)
+                        OverlayController.updateServiceState(visible = next, countdown = 0, controlBarOpen = false)
                     }
                     OverlayCommand.NextPhoto -> {
                         stepManualSlide(forward = true)
@@ -339,9 +516,32 @@ class SlideshowOverlayService : Service() {
                         stepManualSlide(forward = false)
                     }
                     OverlayCommand.TogglePause -> {
-                        OverlayController.updateServiceState(paused = !OverlayController.isPaused.value)
+                        val nextPaused = !OverlayController.isPaused.value
+                        OverlayController.updateServiceState(paused = nextPaused)
+                        pausePhotosBtn.text = if (nextPaused) "Resume Photos" else "Pause Photos"
+                    }
+                    OverlayCommand.OpenControlBar -> {
+                        if (OverlayController.isOverlayVisible.value && !OverlayController.isActivityInForeground.value) {
+                            OverlayController.updateServiceState(controlBarOpen = true)
+                            resetControlBarAutoHide()
+                        }
+                    }
+                    OverlayCommand.CloseControlBar -> {
+                        controlBarAutoHideJob?.cancel()
+                        OverlayController.updateServiceState(controlBarOpen = false)
+                    }
+                    OverlayCommand.ToggleControlBar -> {
+                        if (OverlayController.isControlBarOpen.value) {
+                            controlBarAutoHideJob?.cancel()
+                            OverlayController.updateServiceState(controlBarOpen = false)
+                        } else if (OverlayController.isOverlayVisible.value && !OverlayController.isActivityInForeground.value) {
+                            OverlayController.updateServiceState(controlBarOpen = true)
+                            resetControlBarAutoHide()
+                        }
                     }
                     is OverlayCommand.SetDelay -> {
+                        controlBarAutoHideJob?.cancel()
+                        OverlayController.updateServiceState(controlBarOpen = false)
                         applyDelayMode(cmd.delaySeconds)
                     }
                     OverlayCommand.Stop -> {
@@ -440,12 +640,14 @@ class SlideshowOverlayService : Service() {
         if (state.inForeground) {
             rootView.visibility = View.GONE
             slideshowContainer.visibility = View.GONE
+            controlBarContainer.visibility = View.GONE
             statusPill.visibility = View.GONE
             layoutParams.width = 0
             layoutParams.height = 0
             layoutParams.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
         } else if (state.visible) {
+            val wasBarVisible = controlBarContainer.visibility == View.VISIBLE
             rootView.visibility = View.VISIBLE
             slideshowContainer.visibility = View.VISIBLE
             statusPill.visibility = View.GONE
@@ -454,18 +656,33 @@ class SlideshowOverlayService : Service() {
             layoutParams.gravity = Gravity.TOP or Gravity.START
             layoutParams.x = 0
             layoutParams.y = 0
-            layoutParams.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
-                WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
-                WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
-                WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+            if (state.controlBarOpen) {
+                controlBarContainer.visibility = View.VISIBLE
+                controlBarContainer.bringToFront()
+                pausePhotosBtn.text = if (state.paused) "Resume Photos" else "Pause Photos"
+                layoutParams.flags = WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+            } else {
+                controlBarContainer.visibility = View.GONE
+                layoutParams.flags = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                    WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
+                    WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
+                    WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+            }
+            runCatching { windowManager.updateViewLayout(rootView, layoutParams) }
+            if (state.controlBarOpen && !wasBarVisible) {
+                primaryControlBtn.post { primaryControlBtn.requestFocus() }
+            }
+            return
         } else {
             rootView.visibility = View.VISIBLE
             slideshowContainer.visibility = View.GONE
+            controlBarContainer.visibility = View.GONE
             statusPill.visibility = View.VISIBLE
             statusPill.text = if (state.countdown > 0) {
                 "PhotoCast Overlay in ${state.countdown}s"
             } else {
-                "PhotoCast Hidden • Tap Show on Phone"
+                "PhotoCast Hidden • Press MENU/INFO or Phone"
             }
             layoutParams.width = WindowManager.LayoutParams.WRAP_CONTENT
             layoutParams.height = WindowManager.LayoutParams.WRAP_CONTENT
@@ -565,6 +782,7 @@ class SlideshowOverlayService : Service() {
         nightScrim.bringToFront()
         clockView.bringToFront()
         filenameView.bringToFront()
+        controlBarContainer.bringToFront()
 
         if (currentSettings.showFilenameOverlay) {
             filenameView.text = photo.fileName
@@ -621,7 +839,8 @@ class SlideshowOverlayService : Service() {
         val inForeground: Boolean,
         val visible: Boolean,
         val countdown: Int,
-        val paused: Boolean
+        val paused: Boolean,
+        val controlBarOpen: Boolean
     )
 
     companion object {

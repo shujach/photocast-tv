@@ -2,8 +2,11 @@ package com.photocast.tv.service
 
 import android.content.Context
 import android.content.Intent
+import android.media.AudioManager
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.Settings
+import android.view.KeyEvent
 import androidx.core.content.ContextCompat
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,6 +21,9 @@ sealed class OverlayCommand {
     data object NextPhoto : OverlayCommand()
     data object PrevPhoto : OverlayCommand()
     data object TogglePause : OverlayCommand()
+    data object OpenControlBar : OverlayCommand()
+    data object CloseControlBar : OverlayCommand()
+    data object ToggleControlBar : OverlayCommand()
     data class SetDelay(val delaySeconds: Int) : OverlayCommand()
     data object Stop : OverlayCommand()
 }
@@ -51,10 +57,61 @@ object OverlayController {
     private val _isActivityInForeground = MutableStateFlow(false)
     val isActivityInForeground: StateFlow<Boolean> = _isActivityInForeground.asStateFlow()
 
+    private val _isControlBarOpen = MutableStateFlow(false)
+    val isControlBarOpen: StateFlow<Boolean> = _isControlBarOpen.asStateFlow()
+
     private val _commands = MutableSharedFlow<OverlayCommand>(extraBufferCapacity = 24)
     val commands = _commands.asSharedFlow()
 
     fun canDrawOverlays(context: Context): Boolean = Settings.canDrawOverlays(context)
+
+    fun isRemoteServiceEnabled(context: Context): Boolean {
+        val enabled = Settings.Secure.getString(
+            context.contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ).orEmpty()
+        val fullId = "${context.packageName}/${PhotoCastRemoteService::class.java.name}"
+        val shortId = "${context.packageName}/.service.${PhotoCastRemoteService::class.java.simpleName}"
+        return enabled.split(':').any { it.equals(fullId, ignoreCase = true) || it.equals(shortId, ignoreCase = true) }
+    }
+
+    fun openAccessibilitySettings(context: Context): Boolean {
+        val packageUri = Uri.parse("package:${context.packageName}")
+        val candidates = listOf(
+            Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS),
+            Intent(Settings.ACTION_SETTINGS),
+            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri)
+        )
+        for (intent in candidates) {
+            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            val launched = runCatching {
+                context.startActivity(intent)
+                true
+            }.getOrDefault(false)
+            if (launched) return true
+        }
+        return false
+    }
+
+    fun openAppInfoSettings(context: Context): Boolean {
+        val intent = Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:${context.packageName}")
+        ).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        return runCatching {
+            context.startActivity(intent)
+            true
+        }.getOrDefault(false)
+    }
+
+    fun dispatchMediaKey(context: Context, keyCode: Int) {
+        val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
+        val now = SystemClock.uptimeMillis()
+        audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+        audioManager.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+    }
 
     fun openOverlayPermissionSettings(context: Context): Boolean {
         val packageUri = Uri.parse("package:${context.packageName}")
@@ -129,6 +186,7 @@ object OverlayController {
         _isOverlayVisible.value = false
         _countdownSeconds.value = 0
         _isPaused.value = false
+        _isControlBarOpen.value = false
     }
 
     fun sendCommand(command: OverlayCommand) {
@@ -143,11 +201,13 @@ object OverlayController {
         running: Boolean? = null,
         visible: Boolean? = null,
         countdown: Int? = null,
-        paused: Boolean? = null
+        paused: Boolean? = null,
+        controlBarOpen: Boolean? = null
     ) {
         if (running != null) _isServiceRunning.value = running
         if (visible != null) _isOverlayVisible.value = visible
         if (countdown != null) _countdownSeconds.value = countdown
         if (paused != null) _isPaused.value = paused
+        if (controlBarOpen != null) _isControlBarOpen.value = controlBarOpen
     }
 }
