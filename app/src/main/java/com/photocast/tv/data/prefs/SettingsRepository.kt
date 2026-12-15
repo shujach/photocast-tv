@@ -41,7 +41,7 @@ data class AppSettings(
     val nightDimStrengthPercent: Int = 45,
     val sleepTimerMinutes: Int = 0,
     val lastMusicId: Long = -1L,
-    val githubRepoSlug: String = ""
+    val githubRepoSlug: String = "shujach/photocast-tv"
 )
 
 class SettingsRepository(private val context: Context) {
@@ -112,7 +112,8 @@ class SettingsRepository(private val context: Context) {
             nightDimStrengthPercent = prefs[Keys.NIGHT_DIM_STRENGTH] ?: 45,
             sleepTimerMinutes = prefs[Keys.SLEEP_TIMER_MINUTES] ?: 0,
             lastMusicId = prefs[Keys.LAST_MUSIC_ID] ?: -1L,
-            githubRepoSlug = prefs[Keys.GITHUB_REPO_SLUG] ?: ""
+            githubRepoSlug = prefs[Keys.GITHUB_REPO_SLUG]?.ifBlank { "shujach/photocast-tv" }
+                ?: "shujach/photocast-tv"
         )
     }
 

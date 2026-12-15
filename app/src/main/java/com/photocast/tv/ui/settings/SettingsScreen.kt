@@ -3,6 +3,7 @@ package com.photocast.tv.ui.settings
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.core.content.FileProvider
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -21,6 +22,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -56,6 +58,8 @@ fun SettingsScreen(
     sleepRemainingSec: Int,
     releaseInfo: ReleaseInfo?,
     updateStatus: String?,
+    isDownloadingUpdate: Boolean,
+    downloadProgress: Int,
     onBackToSlideshow: () -> Unit
 ) {
     val context = LocalContext.current
@@ -300,7 +304,7 @@ fun SettingsScreen(
             OutlinedTextField(
                 value = repoSlugInput,
                 onValueChange = { repoSlugInput = it },
-                placeholder = { Text("username/photocast-tv") },
+                placeholder = { Text("shujach/photocast-tv") },
                 singleLine = true,
                 modifier = Modifier.weight(1f),
                 colors = OutlinedTextFieldDefaults.colors(
@@ -312,8 +316,51 @@ fun SettingsScreen(
             )
             TvButton(
                 text = "Check Updates",
-                icon = Icons.Default.CloudDownload,
                 onClick = { viewModel.checkForUpdates(repoSlugInput) }
+            )
+            TvButton(
+                text = if (isDownloadingUpdate) "Downloading $downloadProgress%" else "Download & Install Update",
+                icon = Icons.Default.CloudDownload,
+                selected = true,
+                onClick = {
+                    if (!context.packageManager.canRequestPackageInstalls()) {
+                        viewModel.showToast("Allow 'Install unknown apps' for PhotoCast TV, then press Download & Install again")
+                        runCatching {
+                            context.startActivity(
+                                Intent(
+                                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:${context.packageName}")
+                                )
+                            )
+                        }
+                        return@TvButton
+                    }
+                    viewModel.downloadAndInstallUpdate(repoSlugInput) { apkFile ->
+                        runCatching {
+                            val uri = FileProvider.getUriForFile(
+                                context,
+                                "${context.packageName}.fileprovider",
+                                apkFile
+                            )
+                            val installIntent = Intent(Intent.ACTION_VIEW).apply {
+                                setDataAndType(uri, "application/vnd.android.package-archive")
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                            }
+                            context.startActivity(installIntent)
+                        }.onFailure { err ->
+                            viewModel.showToast("Installer error: ${err.message}")
+                        }
+                    }
+                }
+            )
+        }
+
+        if (isDownloadingUpdate) {
+            Spacer(Modifier.height(10.dp))
+            LinearProgressIndicator(
+                progress = { (downloadProgress.coerceIn(0, 100) / 100f) },
+                modifier = Modifier.fillMaxWidth(),
+                color = TvColors.Primary
             )
         }
 
@@ -337,7 +384,7 @@ fun SettingsScreen(
                         )
                     }
                 }
-                if (releaseInfo != null && releaseInfo.isNewerThanCurrent) {
+                if (releaseInfo != null) {
                     Spacer(Modifier.width(12.dp))
                     QrCodeImage(content = releaseInfo.apkDownloadUrl, sizePx = 220)
                 }

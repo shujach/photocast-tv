@@ -43,8 +43,11 @@ jobs:
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: gradle testDebugUnitTest assembleRelease --no-daemon
 
-      - name: Prepare PhotoCastTV.apk
-        run: cp app/build/outputs/apk/release/app-release.apk PhotoCastTV.apk
+      - name: Prepare PhotoCastTV.apk and version
+        run: |
+          cp app/build/outputs/apk/release/app-release.apk PhotoCastTV.apk
+          APP_VER=$(grep -E 'versionName\s*=' app/build.gradle.kts | head -n1 | sed -E 's/.*"([^"]+)".*/\1/')
+          echo "APP_VER=${APP_VER:-1.0.0}" >> "$GITHUB_ENV"
 
       - name: Upload APK build artifact
         uses: actions/upload-artifact@v4
@@ -56,9 +59,10 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: PhotoCast TV (Latest Build)
+          name: PhotoCast TV v${{ env.APP_VER }} (Latest)
           body: |
+            Version: ${{ env.APP_VER }}
             Direct APK download for Android TV.
-            Install using your TV browser or the **Downloader** app!
+            Install using your TV browser, Downloader app, or PhotoCast TV's built-in updater!
           files: PhotoCastTV.apk
           make_latest: true

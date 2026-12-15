@@ -133,6 +133,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _updateStatus = MutableStateFlow<String?>(null)
     val updateStatus: StateFlow<String?> = _updateStatus.asStateFlow()
 
+    private val _isDownloadingUpdate = MutableStateFlow(false)
+    val isDownloadingUpdate: StateFlow<Boolean> = _isDownloadingUpdate.asStateFlow()
+
+    private val _downloadProgress = MutableStateFlow(0)
+    val downloadProgress: StateFlow<Int> = _downloadProgress.asStateFlow()
+
     private var timerJob: Job? = null
     private var watchdogJob: Job? = null
     private var sleepJob: Job? = null
@@ -669,20 +675,53 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun checkForUpdates(repoSlug: String) {
         viewModelScope.launch {
-            settingsRepo.setGithubRepoSlug(repoSlug)
+            val cleanSlug = repoSlug.trim().ifBlank { "shujach/photocast-tv" }
+            settingsRepo.setGithubRepoSlug(cleanSlug)
             _updateStatus.value = "Checking GitHub..."
-            updateChecker.checkLatestRelease(repoSlug)
+            updateChecker.checkLatestRelease(cleanSlug)
                 .onSuccess { info ->
                     _releaseInfo.value = info
                     _updateStatus.value = if (info.isNewerThanCurrent) {
-                        "Update available: ${info.tagName}"
+                        "Latest release: ${info.versionLabel} (${info.updatedAt})"
                     } else {
-                        "You are on the latest version (${info.tagName})"
+                        "You are on the latest version (${info.versionLabel})"
                     }
                 }
                 .onFailure { err ->
                     _updateStatus.value = "Check failed: ${err.message}"
                 }
+        }
+    }
+
+    fun downloadAndInstallUpdate(
+        repoSlug: String,
+        onApkReady: (java.io.File) -> Unit
+    ) {
+        if (_isDownloadingUpdate.value) return
+        viewModelScope.launch {
+            val cleanSlug = repoSlug.trim().ifBlank { "shujach/photocast-tv" }
+            settingsRepo.setGithubRepoSlug(cleanSlug)
+            _isDownloadingUpdate.value = true
+            _downloadProgress.value = 0
+            _updateStatus.value = "Checking latest APK..."
+
+            val apkUrl = _releaseInfo.value?.apkDownloadUrl
+                ?: updateChecker.checkLatestRelease(cleanSlug).getOrNull()?.apkDownloadUrl
+                ?: "https://github.com/$cleanSlug/releases/latest/download/PhotoCastTV.apk"
+
+            val destFile = java.io.File(app.cacheDir, "updates/PhotoCastTV-update.apk")
+            _updateStatus.value = "Downloading update..."
+            updateChecker.downloadApk(apkUrl, destFile) { pct ->
+                _downloadProgress.value = pct
+            }.onSuccess { file ->
+                _isDownloadingUpdate.value = false
+                _updateStatus.value = "Download complete — opening installer..."
+                onApkReady(file)
+            }.onFailure { err ->
+                _isDownloadingUpdate.value = false
+                _updateStatus.value = "Download failed: ${err.message}"
+                showToast("Update download failed")
+            }
         }
     }
 
