@@ -50,9 +50,9 @@ enum class PlayerCorner(val label: String) {
 }
 
 enum class PlayerSize(val label: String, val widthDp: Int, val heightDp: Int) {
-    MINI("Tiny", 148, 98),
-    SMALL("Small", 180, 118),
-    MEDIUM("Medium", 232, 150);
+    MINI("Compact", 184, 116),
+    SMALL("Small", 212, 134),
+    MEDIUM("Medium", 248, 156);
 
     fun next(): PlayerSize {
         val all = entries

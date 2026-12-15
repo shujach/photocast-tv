@@ -71,6 +71,7 @@ private fun PhotoCastRoot(viewModel: MainViewModel) {
     val sources by viewModel.sources.collectAsState()
     val activePhotos by viewModel.activePhotos.collectAsState()
     val currentPhoto by viewModel.currentPhoto.collectAsState()
+    val slideRevision by viewModel.slideRevision.collectAsState()
     val isSlideshowPaused by viewModel.isSlideshowPaused.collectAsState()
     val isScanning by viewModel.isScanning.collectAsState()
     val scanStatus by viewModel.scanStatus.collectAsState()
@@ -100,6 +101,7 @@ private fun PhotoCastRoot(viewModel: MainViewModel) {
             AppScreen.SLIDESHOW -> SlideshowScreen(
                 viewModel = viewModel,
                 currentPhoto = currentPhoto,
+                slideRevision = slideRevision,
                 totalActivePhotos = activePhotos.size,
                 settings = settings,
                 isSlideshowPaused = isSlideshowPaused,

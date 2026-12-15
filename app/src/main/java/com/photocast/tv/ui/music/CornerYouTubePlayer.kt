@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.zIndex
 import com.photocast.tv.data.db.MusicLinkEntity
 import com.photocast.tv.data.db.PlayerCorner
 import com.photocast.tv.data.db.PlayerSize
@@ -261,9 +262,9 @@ fun BoxScope.CornerYouTubePlayer(
         PlayerCorner.TOP_LEFT -> Alignment.TopStart
     }
 
-    val boxAlpha = if (visible) (opacityPercent.coerceIn(35, 100) / 100f) else 0.01f
-    val cardWidth = if (visible) playerSize.widthDp.dp else 2.dp
-    val cardHeight = if (visible) playerSize.heightDp.dp else 2.dp
+    val boxAlpha = if (visible) (opacityPercent.coerceIn(35, 100) / 100f) else 1f
+    val cardWidth = playerSize.widthDp.dp
+    val cardHeight = playerSize.heightDp.dp
 
     AnimatedVisibility(
         visible = true,
@@ -271,6 +272,7 @@ fun BoxScope.CornerYouTubePlayer(
         exit = fadeOut(),
         modifier = Modifier
             .align(alignment)
+            .zIndex(if (visible) 2f else -1f)
             .padding(14.dp)
     ) {
         Column(
@@ -370,6 +372,13 @@ fun BoxScope.CornerYouTubePlayer(
                             loadIframeHostPage(this)
                             webViewRef = this
                         }
+                    },
+                    update = { wv ->
+                        if (isPlayerReady && !isDirectWebMode && loadedKey != targetKey) {
+                            loadLinkIntoIframe(wv, latestMusic)
+                            loadedKey = targetKey
+                            pendingLoad = null
+                        }
                     }
                 )
             }
@@ -415,8 +424,7 @@ private fun buildIframePlayerHtml(): String = """
   <meta name="viewport" content="width=device-width,initial-scale=1" />
   <meta name="referrer" content="strict-origin-when-cross-origin" />
   <style>
-    html,body { margin:0; padding:0; width:100%; height:100%; background:#000; overflow:hidden; }
-    #player { width:256px; height:144px; transform-origin:top left; }
+    html,body,#player { margin:0; padding:0; width:100%; height:100%; background:#000; overflow:hidden; }
   </style>
 </head>
 <body>
@@ -425,20 +433,11 @@ private fun buildIframePlayerHtml(): String = """
   <script>
     var player = null;
     var _playlistActive = false;
-    function fitPlayer() {
-      var p = document.getElementById('player');
-      if (p && window.innerWidth > 0 && window.innerHeight > 0) {
-        p.style.transform = 'scale(' + (window.innerWidth / 256) + ',' + (window.innerHeight / 144) + ')';
-      }
-    }
-    window.addEventListener('resize', fitPlayer);
-    window.addEventListener('DOMContentLoaded', fitPlayer);
     function isPlaylistMode() { return _playlistActive; }
     function onYouTubeIframeAPIReady() {
-      fitPlayer();
       player = new YT.Player('player', {
-        width: '256',
-        height: '144',
+        width: '100%',
+        height: '100%',
         playerVars: {
           autoplay: 1,
           controls: 1,

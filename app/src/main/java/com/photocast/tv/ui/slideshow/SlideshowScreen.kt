@@ -109,6 +109,7 @@ private data class LoadedSlide(
 fun SlideshowScreen(
     viewModel: MainViewModel,
     currentPhoto: CachedPhotoEntity?,
+    slideRevision: Long,
     totalActivePhotos: Int,
     settings: AppSettings,
     isSlideshowPaused: Boolean,
@@ -154,7 +155,7 @@ fun SlideshowScreen(
     var loadErrorText by remember { mutableStateOf<String?>(null) }
 
     // Pre-decode currentPhoto off-screen so the previous photo stays visible until ready (zero black gap!)
-    LaunchedEffect(currentPhoto.uriOrPath) {
+    LaunchedEffect(currentPhoto.uriOrPath, slideRevision) {
         val req = ImageRequest.Builder(context)
             .data(Uri.parse(currentPhoto.uriOrPath))
             .size(1920, 1080)

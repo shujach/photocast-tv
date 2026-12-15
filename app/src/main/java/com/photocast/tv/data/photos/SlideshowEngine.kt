@@ -29,7 +29,9 @@ class SlideshowEngine(
     private var queuedNext: CachedPhotoEntity? = null
 
     fun updateLibrary(photos: List<CachedPhotoEntity>, playMode: PlayMode) {
-        val poolChanged = photos.size != pool.size || photos.map { it.uriOrPath } != pool.map { it.uriOrPath }
+        val poolChanged = photos.size != pool.size ||
+            photos.firstOrNull()?.uriOrPath != pool.firstOrNull()?.uriOrPath ||
+            photos.lastOrNull()?.uriOrPath != pool.lastOrNull()?.uriOrPath
         val modeChanged = playMode != mode
 
         if (!poolChanged && !modeChanged) return

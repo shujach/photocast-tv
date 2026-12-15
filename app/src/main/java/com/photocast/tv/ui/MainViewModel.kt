@@ -24,8 +24,10 @@ import com.photocast.tv.data.prefs.AppSettings
 import com.photocast.tv.data.server.CompanionCommand
 import com.photocast.tv.data.smb.SmbTestResult
 import com.photocast.tv.data.update.ReleaseInfo
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -93,6 +95,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _currentPhoto = MutableStateFlow<CachedPhotoEntity?>(null)
     val currentPhoto: StateFlow<CachedPhotoEntity?> = _currentPhoto.asStateFlow()
+
+    private val _slideRevision = MutableStateFlow(0L)
+    val slideRevision: StateFlow<Long> = _slideRevision.asStateFlow()
 
     private val _isSlideshowPaused = MutableStateFlow(false)
     val isSlideshowPaused: StateFlow<Boolean> = _isSlideshowPaused.asStateFlow()
@@ -164,7 +169,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             combine(activePhotos, settings) { photos, cfg ->
                 photos to cfg.playMode
             }.collectLatest { (photos, mode) ->
-                engine.updateLibrary(photos, mode)
+                withContext(Dispatchers.Default) {
+                    engine.updateLibrary(photos, mode)
+                }
                 if (_currentPhoto.value == null && photos.isNotEmpty()) {
                     advanceNextPhoto()
                 } else if (photos.isEmpty()) {
@@ -275,6 +282,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         timerJob?.cancel()
         preloadJob?.cancel()
         val next = engine.next()
+        _slideRevision.value++
         _currentPhoto.value = next
         if (next != null) startLoadWatchdog()
     }
@@ -284,6 +292,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         timerJob?.cancel()
         preloadJob?.cancel()
         val prev = engine.previous()
+        _slideRevision.value++
         _currentPhoto.value = prev
         if (prev != null) startLoadWatchdog()
     }
