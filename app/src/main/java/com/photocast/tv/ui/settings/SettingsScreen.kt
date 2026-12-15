@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.photocast.tv.BuildConfig
 import com.photocast.tv.data.db.PlayMode
+import com.photocast.tv.data.db.PlayerSize
 import com.photocast.tv.data.db.ScaleMode
 import com.photocast.tv.data.db.TransitionType
 import com.photocast.tv.data.prefs.AppSettings
@@ -158,13 +159,24 @@ fun SettingsScreen(
                 )
             }
             TvButton(
-                text = "Move Corner Player (${settings.playerCorner.label})",
+                text = "Move Player (${settings.playerCorner.label})",
                 onClick = { viewModel.movePlayerCorner() }
             )
             TvButton(
-                text = if (settings.playerVisible) "Hide Corner Player" else "Show Corner Player",
+                text = if (settings.playerVisible) "Hide Player" else "Show Player",
                 onClick = { viewModel.setPlayerVisible(!settings.playerVisible) }
             )
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Player Size:", color = TvColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
+            PlayerSize.entries.forEach { size ->
+                TvButton(
+                    text = size.label,
+                    selected = settings.playerSize == size,
+                    onClick = { viewModel.setPlayerSize(size) }
+                )
+            }
         }
         Spacer(Modifier.height(10.dp))
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {

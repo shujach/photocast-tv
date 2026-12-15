@@ -148,6 +148,7 @@ private fun PhotoCastRoot(viewModel: MainViewModel) {
         CornerYouTubePlayer(
             activeMusic = activeMusic,
             corner = settings.playerCorner,
+            playerSize = settings.playerSize,
             visible = settings.playerVisible && screen == AppScreen.SLIDESHOW,
             opacityPercent = settings.playerOpacityPercent,
             nowPlayingTitle = nowPlayingTitle,

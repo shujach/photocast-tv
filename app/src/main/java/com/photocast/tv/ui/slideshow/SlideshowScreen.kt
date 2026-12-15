@@ -19,6 +19,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,6 +31,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
@@ -516,7 +518,9 @@ private fun QuickControlBar(
 
         // Row 2: Music & App Navigation
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -531,9 +535,13 @@ private fun QuickControlBar(
                 onClick = { onInteract(); viewModel.nextSong() }
             )
             TvButton(
-                text = "Move Player",
+                text = "Corner",
                 icon = Icons.Default.PictureInPictureAlt,
                 onClick = { onInteract(); viewModel.movePlayerCorner() }
+            )
+            TvButton(
+                text = "Size: ${settings.playerSize.label}",
+                onClick = { onInteract(); viewModel.cyclePlayerSize() }
             )
             TvButton(
                 text = "Sources",

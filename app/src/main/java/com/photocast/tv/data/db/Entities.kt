@@ -49,6 +49,17 @@ enum class PlayerCorner(val label: String) {
     }
 }
 
+enum class PlayerSize(val label: String, val widthDp: Int, val heightDp: Int) {
+    MINI("Tiny", 148, 98),
+    SMALL("Small", 180, 118),
+    MEDIUM("Medium", 232, 150);
+
+    fun next(): PlayerSize {
+        val all = entries
+        return all[(ordinal + 1) % all.size]
+    }
+}
+
 @Entity(tableName = "photo_sources")
 data class PhotoSourceEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,

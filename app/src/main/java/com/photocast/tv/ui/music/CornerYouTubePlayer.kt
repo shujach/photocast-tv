@@ -54,6 +54,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.photocast.tv.data.db.MusicLinkEntity
 import com.photocast.tv.data.db.PlayerCorner
+import com.photocast.tv.data.db.PlayerSize
 import com.photocast.tv.ui.PlayerCommand
 import com.photocast.tv.ui.theme.TvColors
 import kotlinx.coroutines.flow.SharedFlow
@@ -90,6 +91,7 @@ private class PlayerJsBridge(
 fun BoxScope.CornerYouTubePlayer(
     activeMusic: MusicLinkEntity?,
     corner: PlayerCorner,
+    playerSize: PlayerSize,
     visible: Boolean,
     opacityPercent: Int,
     nowPlayingTitle: String?,
@@ -249,8 +251,8 @@ fun BoxScope.CornerYouTubePlayer(
     }
 
     val boxAlpha = if (visible) (opacityPercent.coerceIn(35, 100) / 100f) else 0.01f
-    val cardWidth = if (visible) 248.dp else 2.dp
-    val cardHeight = if (visible) 164.dp else 2.dp
+    val cardWidth = if (visible) playerSize.widthDp.dp else 2.dp
+    val cardHeight = if (visible) playerSize.heightDp.dp else 2.dp
 
     AnimatedVisibility(
         visible = true,
@@ -258,7 +260,7 @@ fun BoxScope.CornerYouTubePlayer(
         exit = fadeOut(),
         modifier = Modifier
             .align(alignment)
-            .padding(20.dp)
+            .padding(14.dp)
     ) {
         Column(
             modifier = Modifier

@@ -14,6 +14,7 @@ import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.photocast.tv.data.db.PlayMode
 import com.photocast.tv.data.db.PlayerCorner
+import com.photocast.tv.data.db.PlayerSize
 import com.photocast.tv.data.db.ScaleMode
 import com.photocast.tv.data.db.TransitionType
 import kotlinx.coroutines.flow.Flow
@@ -33,6 +34,7 @@ data class AppSettings(
     val rescanOnStartup: Boolean = false,
     val autoStartOnBoot: Boolean = false,
     val playerCorner: PlayerCorner = PlayerCorner.BOTTOM_RIGHT,
+    val playerSize: PlayerSize = PlayerSize.SMALL,
     val playerVisible: Boolean = true,
     val playerOpacityPercent: Int = 88,
     val nightDimEnabled: Boolean = false,
@@ -58,6 +60,7 @@ class SettingsRepository(private val context: Context) {
         val RESCAN_ON_STARTUP = booleanPreferencesKey("rescan_on_startup")
         val AUTO_START_ON_BOOT = booleanPreferencesKey("auto_start_on_boot")
         val PLAYER_CORNER = stringPreferencesKey("player_corner")
+        val PLAYER_SIZE = stringPreferencesKey("player_size")
         val PLAYER_VISIBLE = booleanPreferencesKey("player_visible")
         val PLAYER_OPACITY = intPreferencesKey("player_opacity")
         val NIGHT_DIM_ENABLED = booleanPreferencesKey("night_dim_enabled")
@@ -104,6 +107,8 @@ class SettingsRepository(private val context: Context) {
             autoStartOnBoot = prefs[Keys.AUTO_START_ON_BOOT] ?: false,
             playerCorner = prefs[Keys.PLAYER_CORNER]?.let { runCatching { PlayerCorner.valueOf(it) }.getOrNull() }
                 ?: PlayerCorner.BOTTOM_RIGHT,
+            playerSize = prefs[Keys.PLAYER_SIZE]?.let { runCatching { PlayerSize.valueOf(it) }.getOrNull() }
+                ?: PlayerSize.SMALL,
             playerVisible = prefs[Keys.PLAYER_VISIBLE] ?: true,
             playerOpacityPercent = prefs[Keys.PLAYER_OPACITY] ?: 88,
             nightDimEnabled = prefs[Keys.NIGHT_DIM_ENABLED] ?: false,
@@ -132,6 +137,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setRescanOnStartup(enabled: Boolean) = update { it[Keys.RESCAN_ON_STARTUP] = enabled }
     suspend fun setAutoStartOnBoot(enabled: Boolean) = update { it[Keys.AUTO_START_ON_BOOT] = enabled }
     suspend fun setPlayerCorner(corner: PlayerCorner) = update { it[Keys.PLAYER_CORNER] = corner.name }
+    suspend fun setPlayerSize(size: PlayerSize) = update { it[Keys.PLAYER_SIZE] = size.name }
     suspend fun setPlayerVisible(visible: Boolean) = update { it[Keys.PLAYER_VISIBLE] = visible }
     suspend fun setPlayerOpacity(percent: Int) = update { it[Keys.PLAYER_OPACITY] = percent }
     suspend fun setNightDimEnabled(enabled: Boolean) = update { it[Keys.NIGHT_DIM_ENABLED] = enabled }

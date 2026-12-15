@@ -5,8 +5,10 @@ import android.app.Activity
 import android.content.Intent
 import android.speech.RecognizerIntent
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -31,9 +33,11 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.PlaylistPlay
+import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.AddLink
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.PlayArrow
@@ -41,6 +45,7 @@ import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Tv
+import androidx.compose.material.icons.filled.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -235,6 +240,50 @@ fun MusicHubScreen(
                 text = "Paste URL",
                 icon = Icons.Default.AddLink,
                 onClick = { showPasteBox = !showPasteBox }
+            )
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        // Signed-in YouTube Profile & Quick Shortcuts
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            TvButton(
+                text = "My YouTube Library & Playlists",
+                icon = Icons.Default.VideoLibrary,
+                selected = true,
+                onClick = {
+                    webInitialUrl = "https://m.youtube.com/feed/library"
+                    showWebYouTubePicker = true
+                }
+            )
+            TvButton(
+                text = "My YouTube Home",
+                icon = Icons.Default.Home,
+                onClick = {
+                    webInitialUrl = "https://m.youtube.com"
+                    showWebYouTubePicker = true
+                }
+            )
+            TvButton(
+                text = "YouTube Music",
+                icon = Icons.Default.MusicNote,
+                onClick = {
+                    webInitialUrl = "https://music.youtube.com"
+                    showWebYouTubePicker = true
+                }
+            )
+            TvButton(
+                text = "Sign In / Switch Account",
+                icon = Icons.Default.AccountCircle,
+                accent = true,
+                onClick = {
+                    webInitialUrl = "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fm.youtube.com%2Ffeed%2Flibrary"
+                    showWebYouTubePicker = true
+                }
             )
         }
 
@@ -445,6 +494,7 @@ private fun YouTubeRemoteWebPicker(
 
     androidx.compose.runtime.DisposableEffect(Unit) {
         onDispose {
+            runCatching { CookieManager.getInstance().flush() }
             webView?.apply {
                 stopLoading()
                 loadUrl("about:blank")
@@ -463,34 +513,53 @@ private fun YouTubeRemoteWebPicker(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(TvColors.Surface)
-                .padding(horizontal = 20.dp, vertical = 12.dp),
+                .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                TvButton(text = "Cancel", icon = Icons.Default.Close, onClick = onClose)
-                Spacer(Modifier.width(14.dp))
-                Column {
-                    Text(
-                        text = "Browse YouTube with Remote",
-                        color = TvColors.TextPrimary,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(
-                        text = "Open any video or playlist below, then press 'Play in Background'",
-                        color = TvColors.TextSecondary,
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TvButton(text = "Close", icon = Icons.Default.Close, onClick = onClose)
+                TvButton(
+                    text = "Back",
+                    icon = Icons.AutoMirrored.Filled.ArrowBack,
+                    onClick = {
+                        if (webView?.canGoBack() == true) webView?.goBack()
+                    }
+                )
+                TvButton(
+                    text = "Library",
+                    icon = Icons.Default.VideoLibrary,
+                    onClick = { webView?.loadUrl("https://m.youtube.com/feed/library") }
+                )
+                TvButton(
+                    text = "Home",
+                    icon = Icons.Default.Home,
+                    onClick = { webView?.loadUrl("https://m.youtube.com") }
+                )
+                TvButton(
+                    text = "YT Music",
+                    icon = Icons.Default.MusicNote,
+                    onClick = { webView?.loadUrl("https://music.youtube.com") }
+                )
+                TvButton(
+                    text = "Sign In",
+                    icon = Icons.Default.AccountCircle,
+                    onClick = {
+                        webView?.loadUrl("https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fm.youtube.com%2Ffeed%2Flibrary")
+                    }
+                )
             }
 
             TvButton(
-                text = if (parsed != null) "▶ Play in Background" else "Pick a Video First",
+                text = if (parsed != null) "▶ Play in Background" else "Pick a Video/Playlist",
                 icon = Icons.Default.PlayArrow,
                 selected = parsed != null,
                 onClick = {
                     if (parsed != null) {
+                        runCatching { CookieManager.getInstance().flush() }
                         val cleanTitle = currentTitle.removeSuffix(" - YouTube").trim()
                         onPickUrl(currentUrl, cleanTitle)
                     }
@@ -508,10 +577,20 @@ private fun YouTubeRemoteWebPicker(
                         ViewGroup.LayoutParams.MATCH_PARENT,
                         ViewGroup.LayoutParams.MATCH_PARENT
                     )
+                    isFocusable = true
+                    isFocusableInTouchMode = true
+
+                    CookieManager.getInstance().setAcceptCookie(true)
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+
                     settings.apply {
                         javaScriptEnabled = true
                         domStorageEnabled = true
                         loadsImagesAutomatically = true
+                        mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                        // Remove '; wv' WebView token so Google Sign-In works cleanly inside the browser
+                        userAgentString =
+                            "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
                     }
                     webChromeClient = object : WebChromeClient() {
                         override fun onReceivedTitle(view: WebView?, title: String?) {
@@ -521,6 +600,10 @@ private fun YouTubeRemoteWebPicker(
                     webViewClient = object : WebViewClient() {
                         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                             val u = request?.url?.toString() ?: return false
+                            val scheme = request.url?.scheme?.lowercase() ?: ""
+                            if (scheme != "http" && scheme != "https") {
+                                return true
+                            }
                             currentUrl = u
                             return false
                         }
@@ -528,6 +611,7 @@ private fun YouTubeRemoteWebPicker(
                         override fun onPageFinished(view: WebView?, url: String?) {
                             if (!url.isNullOrBlank()) currentUrl = url
                             view?.title?.let { if (it.isNotBlank()) currentTitle = it }
+                            runCatching { CookieManager.getInstance().flush() }
                         }
 
                         override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {

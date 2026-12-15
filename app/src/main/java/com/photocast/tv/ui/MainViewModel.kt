@@ -13,6 +13,7 @@ import com.photocast.tv.data.db.HiddenPhotoEntity
 import com.photocast.tv.data.db.MusicLinkEntity
 import com.photocast.tv.data.db.PhotoSourceEntity
 import com.photocast.tv.data.db.PlayMode
+import com.photocast.tv.data.db.PlayerSize
 import com.photocast.tv.data.db.ScaleMode
 import com.photocast.tv.data.db.SourceType
 import com.photocast.tv.data.db.TransitionType
@@ -345,6 +346,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         settingsRepo.setPlayerCorner(nextCorner)
         settingsRepo.setPlayerVisible(true)
         showToast("Player moved: ${nextCorner.label}")
+    }
+
+    fun setPlayerSize(size: PlayerSize) = viewModelScope.launch {
+        settingsRepo.setPlayerSize(size)
+        showToast("Player size: ${size.label}")
+    }
+
+    fun cyclePlayerSize() = viewModelScope.launch {
+        val next = settings.value.playerSize.next()
+        settingsRepo.setPlayerSize(next)
+        showToast("Player size: ${next.label}")
     }
 
     fun startSleepTimer(minutes: Int) {
