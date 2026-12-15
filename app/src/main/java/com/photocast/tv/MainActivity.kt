@@ -88,6 +88,8 @@ private fun PhotoCastRoot(viewModel: MainViewModel) {
     val updateStatus by viewModel.updateStatus.collectAsState()
     val isDownloadingUpdate by viewModel.isDownloadingUpdate.collectAsState()
     val downloadProgress by viewModel.downloadProgress.collectAsState()
+    val ytProfile by viewModel.ytProfile.collectAsState()
+    val isLoadingProfile by viewModel.isLoadingProfile.collectAsState()
 
     BackHandler(enabled = screen != AppScreen.SLIDESHOW) {
         viewModel.navigateTo(AppScreen.SLIDESHOW)
@@ -123,6 +125,8 @@ private fun PhotoCastRoot(viewModel: MainViewModel) {
                 searchResults = searchResults,
                 isSearching = isSearching,
                 searchError = searchError,
+                ytProfile = ytProfile,
+                isLoadingProfile = isLoadingProfile,
                 onBackToSlideshow = { viewModel.navigateTo(AppScreen.SLIDESHOW) }
             )
 

@@ -2,6 +2,7 @@ package com.photocast.tv.ui.components
 
 import android.graphics.Bitmap
 import android.graphics.Color as AndroidColor
+import android.view.KeyEvent as AndroidKeyEvent
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
@@ -24,18 +25,29 @@ import androidx.compose.material.icons.filled.CheckBox
 import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusDirection
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.google.zxing.BarcodeFormat
@@ -171,6 +183,70 @@ fun TvCheckboxRow(
             }
         }
     }
+}
+
+@Composable
+fun TvTextField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    modifier: Modifier = Modifier,
+    placeholder: String = "",
+    label: String? = null,
+    visualTransformation: VisualTransformation = VisualTransformation.None
+) {
+    val focusManager = LocalFocusManager.current
+    var tfv by remember { mutableStateOf(TextFieldValue(value)) }
+    if (tfv.text != value) {
+        tfv = TextFieldValue(text = value, selection = androidx.compose.ui.text.TextRange(value.length))
+    }
+
+    OutlinedTextField(
+        value = tfv,
+        onValueChange = { updated ->
+            tfv = updated
+            if (updated.text != value) {
+                onValueChange(updated.text)
+            }
+        },
+        placeholder = if (placeholder.isNotBlank()) ({ Text(placeholder) }) else null,
+        label = if (!label.isNullOrBlank()) ({ Text(label) }) else null,
+        singleLine = true,
+        visualTransformation = visualTransformation,
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedBorderColor = TvColors.FocusBorder,
+            unfocusedBorderColor = Color.White.copy(alpha = 0.22f),
+            focusedTextColor = TvColors.TextPrimary,
+            unfocusedTextColor = TvColors.TextPrimary,
+            focusedLabelColor = TvColors.FocusBorder,
+            unfocusedLabelColor = TvColors.TextSecondary
+        ),
+        modifier = modifier.onPreviewKeyEvent { keyEvent ->
+            if (keyEvent.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            when (keyEvent.nativeKeyEvent.keyCode) {
+                AndroidKeyEvent.KEYCODE_DPAD_UP -> {
+                    focusManager.moveFocus(FocusDirection.Up)
+                    true
+                }
+                AndroidKeyEvent.KEYCODE_DPAD_DOWN -> {
+                    focusManager.moveFocus(FocusDirection.Down)
+                    true
+                }
+                AndroidKeyEvent.KEYCODE_DPAD_LEFT -> {
+                    if (tfv.text.isEmpty() || tfv.selection.start == 0) {
+                        focusManager.moveFocus(FocusDirection.Left)
+                        true
+                    } else false
+                }
+                AndroidKeyEvent.KEYCODE_DPAD_RIGHT -> {
+                    if (tfv.text.isEmpty() || tfv.selection.end >= tfv.text.length) {
+                        focusManager.moveFocus(FocusDirection.Right)
+                        true
+                    } else false
+                }
+                else -> false
+            }
+        }
+    )
 }
 
 @Composable

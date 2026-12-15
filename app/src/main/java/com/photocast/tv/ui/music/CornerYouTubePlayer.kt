@@ -107,7 +107,10 @@ fun BoxScope.CornerYouTubePlayer(
     var isPlayerReady by remember { mutableStateOf(false) }
     var isDirectWebMode by remember { mutableStateOf(false) }
     var pendingLoad by remember { mutableStateOf<MusicLinkEntity?>(activeMusic) }
+    var loadedKey by remember { mutableStateOf<String?>(null) }
     var statusBadge by remember { mutableStateOf<String?>(null) }
+
+    fun keyOf(link: MusicLinkEntity) = "${link.id}:${link.videoId}:${link.playlistId}"
 
     fun loadIframeHostPage(webView: WebView) {
         isDirectWebMode = false
@@ -150,17 +153,21 @@ fun BoxScope.CornerYouTubePlayer(
     fun switchToDirectWebPlayback(webView: WebView, link: MusicLinkEntity, code: Int) {
         isDirectWebMode = true
         isPlayerReady = false
+        loadedKey = keyOf(link)
         statusBadge = "Web fallback ($code)"
         webView.loadUrl(buildWatchUrl(link))
     }
 
-    LaunchedEffect(activeMusic.id, activeMusic.originalUrl, isPlayerReady) {
+    val targetKey = keyOf(activeMusic)
+    LaunchedEffect(targetKey) {
         val wv = webViewRef ?: return@LaunchedEffect
+        if (loadedKey == targetKey) return@LaunchedEffect
         if (isDirectWebMode) {
             pendingLoad = activeMusic
             loadIframeHostPage(wv)
         } else if (isPlayerReady) {
             loadLinkIntoIframe(wv, activeMusic)
+            loadedKey = targetKey
             pendingLoad = null
         } else {
             pendingLoad = activeMusic
@@ -172,13 +179,17 @@ fun BoxScope.CornerYouTubePlayer(
             val wv = webViewRef ?: return@collect
             when (cmd) {
                 is PlayerCommand.Load -> {
-                    if (isDirectWebMode) {
-                        pendingLoad = cmd.link
-                        loadIframeHostPage(wv)
-                    } else if (isPlayerReady) {
-                        loadLinkIntoIframe(wv, cmd.link)
-                    } else {
-                        pendingLoad = cmd.link
+                    val k = keyOf(cmd.link)
+                    if (loadedKey != k) {
+                        if (isDirectWebMode) {
+                            pendingLoad = cmd.link
+                            loadIframeHostPage(wv)
+                        } else if (isPlayerReady) {
+                            loadLinkIntoIframe(wv, cmd.link)
+                            loadedKey = k
+                        } else {
+                            pendingLoad = cmd.link
+                        }
                     }
                 }
                 PlayerCommand.TogglePlayPause -> {
@@ -336,7 +347,13 @@ fun BoxScope.CornerYouTubePlayer(
                                     mainHandler = Handler(Looper.getMainLooper()),
                                     onReady = {
                                         isPlayerReady = true
-                                        pendingLoad?.let { loadLinkIntoIframe(this, it) }
+                                        val toLoad = pendingLoad ?: latestMusic
+                                        val k = keyOf(toLoad)
+                                        if (loadedKey != k) {
+                                            loadLinkIntoIframe(this, toLoad)
+                                            loadedKey = k
+                                            pendingLoad = null
+                                        }
                                     },
                                     onState = onPlaybackStateChanged,
                                     onError = { code ->

@@ -81,7 +81,7 @@ class UpdateChecker {
     suspend fun downloadApk(
         apkUrl: String,
         destFile: File,
-        onProgress: (Int) -> Unit
+        onProgress: (pct: Int, downloadedBytes: Long, totalBytes: Long) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         runCatching {
             destFile.parentFile?.mkdirs()
@@ -122,7 +122,7 @@ class UpdateChecker {
 
                 finalConn.inputStream.use { input ->
                     FileOutputStream(tempFile).use { output ->
-                        val buffer = ByteArray(16 * 1024)
+                        val buffer = ByteArray(64 * 1024)
                         while (true) {
                             val read = input.read(buffer)
                             if (read <= 0) break
@@ -132,7 +132,7 @@ class UpdateChecker {
                                 val pct = ((downloaded * 100L) / totalBytes).toInt().coerceIn(0, 100)
                                 if (pct != lastPct) {
                                     lastPct = pct
-                                    onProgress(pct)
+                                    onProgress(pct, downloaded, totalBytes)
                                 }
                             }
                         }
@@ -143,7 +143,7 @@ class UpdateChecker {
                     tempFile.copyTo(destFile, overwrite = true)
                     tempFile.delete()
                 }
-                onProgress(100)
+                onProgress(100, downloaded, totalBytes.coerceAtLeast(downloaded))
                 destFile
             } finally {
                 finalConn.disconnect()

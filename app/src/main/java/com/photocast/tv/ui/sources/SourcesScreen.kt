@@ -41,8 +41,6 @@ import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -64,6 +62,7 @@ import com.photocast.tv.ui.AppScreen
 import com.photocast.tv.ui.MainViewModel
 import com.photocast.tv.ui.components.TvButton
 import com.photocast.tv.ui.components.TvFocusableCard
+import com.photocast.tv.ui.components.TvTextField
 import com.photocast.tv.ui.theme.TvColors
 import kotlinx.coroutines.launch
 import java.io.File
@@ -483,15 +482,6 @@ private fun AddSmbSourcePanel(
     var testResult by remember { mutableStateOf<SmbTestResult?>(null) }
     var browseFolders by remember { mutableStateOf<List<String>>(emptyList()) }
 
-    val fieldColors = OutlinedTextFieldDefaults.colors(
-        focusedBorderColor = TvColors.Primary,
-        unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
-        focusedTextColor = TvColors.TextPrimary,
-        unfocusedTextColor = TvColors.TextPrimary,
-        focusedLabelColor = TvColors.Primary,
-        unfocusedLabelColor = TvColors.TextSecondary
-    )
-
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -533,20 +523,16 @@ private fun AddSmbSourcePanel(
         Spacer(Modifier.height(16.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedTextField(
+            TvTextField(
                 value = name,
                 onValueChange = { name = it },
-                label = { Text("Display Name (e.g. Family PC)") },
-                singleLine = true,
-                colors = fieldColors,
+                label = "Display Name (e.g. Family PC)",
                 modifier = Modifier.weight(1f)
             )
-            OutlinedTextField(
+            TvTextField(
                 value = host,
                 onValueChange = { host = it },
-                label = { Text("PC IP Address (e.g. 192.168.1.25)") },
-                singleLine = true,
-                colors = fieldColors,
+                label = "PC IP Address (e.g. 192.168.1.25)",
                 modifier = Modifier.weight(1f)
             )
         }
@@ -554,20 +540,16 @@ private fun AddSmbSourcePanel(
         Spacer(Modifier.height(10.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedTextField(
+            TvTextField(
                 value = share,
                 onValueChange = { share = it },
-                label = { Text("Windows Share Name (e.g. Photos)") },
-                singleLine = true,
-                colors = fieldColors,
+                label = "Windows Share Name (e.g. Photos)",
                 modifier = Modifier.weight(1f)
             )
-            OutlinedTextField(
+            TvTextField(
                 value = subPath,
                 onValueChange = { subPath = it },
-                label = { Text("Subfolder (optional, e.g. Trips)") },
-                singleLine = true,
-                colors = fieldColors,
+                label = "Subfolder (optional, e.g. Trips)",
                 modifier = Modifier.weight(1f)
             )
         }
@@ -575,29 +557,23 @@ private fun AddSmbSourcePanel(
         Spacer(Modifier.height(10.dp))
 
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            OutlinedTextField(
+            TvTextField(
                 value = username,
                 onValueChange = { username = it },
-                label = { Text("Windows Username (blank for Guest)") },
-                singleLine = true,
-                colors = fieldColors,
+                label = "Windows Username (blank for Guest)",
                 modifier = Modifier.weight(1f)
             )
-            OutlinedTextField(
+            TvTextField(
                 value = password,
                 onValueChange = { password = it },
-                label = { Text("Password (encrypted)") },
+                label = "Password (encrypted)",
                 visualTransformation = PasswordVisualTransformation(),
-                singleLine = true,
-                colors = fieldColors,
                 modifier = Modifier.weight(1f)
             )
-            OutlinedTextField(
+            TvTextField(
                 value = domain,
                 onValueChange = { domain = it },
-                label = { Text("Domain (optional)") },
-                singleLine = true,
-                colors = fieldColors,
+                label = "Domain (optional)",
                 modifier = Modifier.weight(0.7f)
             )
         }

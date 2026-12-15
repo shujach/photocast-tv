@@ -8,6 +8,7 @@ import coil.disk.DiskCache
 import coil.memory.MemoryCache
 import com.photocast.tv.data.db.AppDatabase
 import com.photocast.tv.data.local.LocalMediaScanner
+import com.photocast.tv.data.music.YouTubeAccountRepository
 import com.photocast.tv.data.music.YouTubeSearchService
 import com.photocast.tv.data.music.YouTubeUrlParser
 import com.photocast.tv.data.prefs.SettingsRepository
@@ -32,6 +33,7 @@ class PhotoCastApp : Application(), ImageLoaderFactory {
     }
     val companionServer by lazy { CompanionServer(this) }
     val youtubeSearchService by lazy { YouTubeSearchService() }
+    val youtubeAccountRepository by lazy { YouTubeAccountRepository() }
     val updateChecker by lazy { UpdateChecker() }
 
     override fun onCreate() {

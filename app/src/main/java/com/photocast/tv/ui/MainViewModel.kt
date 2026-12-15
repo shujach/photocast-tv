@@ -17,6 +17,7 @@ import com.photocast.tv.data.db.PlayerSize
 import com.photocast.tv.data.db.ScaleMode
 import com.photocast.tv.data.db.SourceType
 import com.photocast.tv.data.db.TransitionType
+import com.photocast.tv.data.music.YouTubeProfileData
 import com.photocast.tv.data.music.YouTubeSearchResult
 import com.photocast.tv.data.music.YouTubeUrlParser
 import com.photocast.tv.data.prefs.AppSettings
@@ -64,6 +65,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val localScanner = app.localMediaScanner
     private val companionServer = app.companionServer
     private val searchService = app.youtubeSearchService
+    private val ytAccountRepo = app.youtubeAccountRepository
     private val updateChecker = app.updateChecker
 
     private val engine = com.photocast.tv.data.photos.SlideshowEngine()
@@ -140,6 +142,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _downloadProgress = MutableStateFlow(0)
     val downloadProgress: StateFlow<Int> = _downloadProgress.asStateFlow()
 
+    private val _ytProfile = MutableStateFlow(
+        YouTubeProfileData(isSignedIn = false, accountName = "", avatarUrl = "", libraryItems = emptyList())
+    )
+    val ytProfile: StateFlow<YouTubeProfileData> = _ytProfile.asStateFlow()
+
+    private val _isLoadingProfile = MutableStateFlow(false)
+    val isLoadingProfile: StateFlow<Boolean> = _isLoadingProfile.asStateFlow()
+
     private var timerJob: Job? = null
     private var watchdogJob: Job? = null
     private var sleepJob: Job? = null
@@ -194,6 +204,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _currentScreen.value = screen
         if (screen == AppScreen.SLIDESHOW && _currentPhoto.value != null && isCurrentPhotoDisplayed) {
             scheduleAdvanceAfterDisplay(settings.value)
+        } else if (screen == AppScreen.MUSIC) {
+            refreshYouTubeProfile()
+        }
+    }
+
+    fun refreshYouTubeProfile() {
+        viewModelScope.launch {
+            _isLoadingProfile.value = true
+            _ytProfile.value = ytAccountRepo.loadProfileAndLibrary()
+            _isLoadingProfile.value = false
         }
     }
 
@@ -538,13 +558,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // --- Music & YouTube ---
     fun playMusicLink(link: MusicLinkEntity) {
+        val sameTrack = _activeMusic.value?.id == link.id &&
+            _activeMusic.value?.originalUrl == link.originalUrl
         _activeMusic.value = link
         _nowPlayingTitle.value = link.title
         _isMusicPlaying.value = true
         viewModelScope.launch {
             settingsRepo.setLastMusicId(link.id)
             settingsRepo.setPlayerVisible(true)
-            _playerCommands.emit(PlayerCommand.Load(link))
+            if (sameTrack) {
+                _playerCommands.emit(PlayerCommand.Play)
+            }
         }
         showToast("Playing: ${link.title}")
     }
@@ -723,8 +747,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             val destFile = java.io.File(app.cacheDir, "updates/PhotoCastTV-update.apk")
             _updateStatus.value = "Downloading update..."
-            updateChecker.downloadApk(apkUrl, destFile) { pct ->
+            updateChecker.downloadApk(apkUrl, destFile) { pct, downloaded, total ->
                 _downloadProgress.value = pct
+                val dlMb = String.format(java.util.Locale.US, "%.1f", downloaded / (1024f * 1024f))
+                val totMb = String.format(java.util.Locale.US, "%.1f", total / (1024f * 1024f))
+                _updateStatus.value = "Downloading $pct% ($dlMb / $totMb MB)..."
             }.onSuccess { file ->
                 _isDownloadingUpdate.value = false
                 _updateStatus.value = "Download complete — opening installer..."

@@ -24,8 +24,6 @@ import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material.icons.filled.Tv
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -49,6 +47,7 @@ import com.photocast.tv.ui.MainViewModel
 import com.photocast.tv.ui.components.QrCodeImage
 import com.photocast.tv.ui.components.TvButton
 import com.photocast.tv.ui.components.TvCheckboxRow
+import com.photocast.tv.ui.components.TvTextField
 import com.photocast.tv.ui.theme.TvColors
 
 @Composable
@@ -286,18 +285,11 @@ fun SettingsScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            OutlinedTextField(
+            TvTextField(
                 value = apiKeyInput,
                 onValueChange = { apiKeyInput = it },
-                placeholder = { Text("Paste AIza... key (or send via Phone QR)") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = TvColors.Primary,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
-                    focusedTextColor = TvColors.TextPrimary,
-                    unfocusedTextColor = TvColors.TextPrimary
-                )
+                placeholder = "Paste AIza... key (or send via Phone QR)",
+                modifier = Modifier.weight(1f)
             )
             TvButton(
                 text = "Save Key",
@@ -313,18 +305,11 @@ fun SettingsScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            OutlinedTextField(
+            TvTextField(
                 value = repoSlugInput,
                 onValueChange = { repoSlugInput = it },
-                placeholder = { Text("shujach/photocast-tv") },
-                singleLine = true,
-                modifier = Modifier.weight(1f),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = TvColors.Primary,
-                    unfocusedBorderColor = Color.White.copy(alpha = 0.2f),
-                    focusedTextColor = TvColors.TextPrimary,
-                    unfocusedTextColor = TvColors.TextPrimary
-                )
+                placeholder = "shujach/photocast-tv",
+                modifier = Modifier.weight(1f)
             )
             TvButton(
                 text = "Check Updates",
