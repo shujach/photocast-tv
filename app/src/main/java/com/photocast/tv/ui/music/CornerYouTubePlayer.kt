@@ -5,8 +5,11 @@ import android.graphics.Color as AndroidColor
 import android.os.Handler
 import android.os.Looper
 import android.view.ViewGroup
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -99,8 +102,10 @@ fun BoxScope.CornerYouTubePlayer(
     var isPlayerReady by remember { mutableStateOf(false) }
     var isDirectWebMode by remember { mutableStateOf(false) }
     var pendingLoad by remember { mutableStateOf<MusicLinkEntity?>(activeMusic) }
+    var statusBadge by remember { mutableStateOf<String?>(null) }
 
     fun loadLinkIntoIframe(webView: WebView, link: MusicLinkEntity) {
+        statusBadge = null
         val js = when {
             link.isPlaylist && !link.playlistId.isNullOrBlank() ->
                 "window.pcLoadPlaylist('${escapeJs(link.playlistId)}');"
@@ -115,9 +120,10 @@ fun BoxScope.CornerYouTubePlayer(
         }
     }
 
-    fun switchToDirectWebPlayback(webView: WebView, link: MusicLinkEntity) {
+    fun switchToDirectWebPlayback(webView: WebView, link: MusicLinkEntity, code: Int) {
         isDirectWebMode = true
         isPlayerReady = false
+        statusBadge = "Web mode (code $code)"
         val targetUrl = when {
             !link.videoId.isNullOrBlank() && !link.playlistId.isNullOrBlank() ->
                 "https://m.youtube.com/watch?v=${link.videoId}&list=${link.playlistId}"
@@ -229,8 +235,8 @@ fun BoxScope.CornerYouTubePlayer(
     }
 
     val boxAlpha = if (visible) (opacityPercent.coerceIn(35, 100) / 100f) else 0.01f
-    val cardWidth = if (visible) 232.dp else 2.dp
-    val cardHeight = if (visible) 154.dp else 2.dp
+    val cardWidth = if (visible) 248.dp else 2.dp
+    val cardHeight = if (visible) 164.dp else 2.dp
 
     AnimatedVisibility(
         visible = true,
@@ -265,17 +271,37 @@ fun BoxScope.CornerYouTubePlayer(
                             setBackgroundColor(AndroidColor.BLACK)
                             isFocusable = false
                             isFocusableInTouchMode = false
+
+                            CookieManager.getInstance().setAcceptCookie(true)
+                            CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+
                             settings.apply {
                                 javaScriptEnabled = true
                                 domStorageEnabled = true
                                 mediaPlaybackRequiresUserGesture = false
                                 loadsImagesAutomatically = true
                                 mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                                userAgentString =
-                                    "Mozilla/5.0 (Linux; Android 13; Android TV) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
                             }
                             webChromeClient = WebChromeClient()
                             webViewClient = object : WebViewClient() {
+                                override fun shouldOverrideUrlLoading(
+                                    view: WebView?,
+                                    request: WebResourceRequest?
+                                ): Boolean {
+                                    val scheme = request?.url?.scheme?.lowercase() ?: return false
+                                    return scheme != "http" && scheme != "https"
+                                }
+
+                                override fun onReceivedError(
+                                    view: WebView?,
+                                    request: WebResourceRequest?,
+                                    error: WebResourceError?
+                                ) {
+                                    if (request?.isForMainFrame == true) {
+                                        statusBadge = "Web err: ${error?.description}"
+                                    }
+                                }
+
                                 override fun onPageFinished(view: WebView?, url: String?) {
                                     if (isDirectWebMode && view != null) {
                                         view.evaluateJavascript(
@@ -287,8 +313,11 @@ fun BoxScope.CornerYouTubePlayer(
                                                 if (v) {
                                                   v.muted = false;
                                                   v.play().catch(function(){});
+                                                  if (!v.paused) {
+                                                    AndroidPlayer.onPlayerState(1, document.title || '');
+                                                  }
                                                 }
-                                                if (++tries > 8) clearInterval(iv);
+                                                if (++tries > 10) clearInterval(iv);
                                               }, 800);
                                             })();
                                             """.trimIndent(),
@@ -305,9 +334,9 @@ fun BoxScope.CornerYouTubePlayer(
                                 },
                                 onState = onPlaybackStateChanged,
                                 onError = { code ->
-                                    if (!isDirectWebMode && code in listOf(101, 150, 152, 153)) {
+                                    if (!isDirectWebMode) {
                                         val link = pendingLoad ?: latestMusic
-                                        switchToDirectWebPlayback(this, link)
+                                        switchToDirectWebPlayback(this, link, code)
                                     } else {
                                         onEmbedError(code)
                                     }
@@ -337,7 +366,8 @@ fun BoxScope.CornerYouTubePlayer(
                     )
                     Spacer(Modifier.width(5.dp))
                     Text(
-                        text = nowPlayingTitle ?: activeMusic.title,
+                        text = statusBadge?.let { "$it • ${nowPlayingTitle ?: activeMusic.title}" }
+                            ?: (nowPlayingTitle ?: activeMusic.title),
                         color = Color.White,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Medium,

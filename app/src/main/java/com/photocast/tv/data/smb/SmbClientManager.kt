@@ -44,8 +44,8 @@ class SmbClientManager(
     private val settingsRepository: SettingsRepository
 ) {
     private val config: SmbConfig = SmbConfig.builder()
-        .withTimeout(15, TimeUnit.SECONDS)
-        .withSoTimeout(25, TimeUnit.SECONDS)
+        .withTimeout(8, TimeUnit.SECONDS)
+        .withSoTimeout(12, TimeUnit.SECONDS)
         .build()
 
     private class PooledShare(

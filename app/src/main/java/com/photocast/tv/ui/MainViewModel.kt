@@ -134,8 +134,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val updateStatus: StateFlow<String?> = _updateStatus.asStateFlow()
 
     private var timerJob: Job? = null
+    private var watchdogJob: Job? = null
     private var sleepJob: Job? = null
     private var startupInitialized = false
+    private var isCurrentPhotoDisplayed = false
 
     init {
         companionServer.start()
@@ -155,7 +157,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
         viewModelScope.launch {
             settings.collectLatest { cfg ->
-                restartSlideshowTimer(cfg)
+                if (_currentPhoto.value != null && isCurrentPhotoDisplayed) {
+                    scheduleAdvanceAfterDisplay(cfg)
+                }
             }
         }
 
@@ -181,6 +185,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun navigateTo(screen: AppScreen) {
         _currentScreen.value = screen
+        if (screen == AppScreen.SLIDESHOW && _currentPhoto.value != null && isCurrentPhotoDisplayed) {
+            scheduleAdvanceAfterDisplay(settings.value)
+        }
     }
 
     fun showToast(message: String) {
@@ -193,38 +200,63 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun restartSlideshowTimer(cfg: AppSettings) {
+    private fun scheduleAdvanceAfterDisplay(cfg: AppSettings) {
         timerJob?.cancel()
         timerJob = viewModelScope.launch {
-            while (isActive) {
-                delay(cfg.slideDurationSeconds.coerceAtLeast(3) * 1000L)
-                if (!_isSlideshowPaused.value &&
-                    _currentScreen.value == AppScreen.SLIDESHOW &&
-                    activePhotos.value.isNotEmpty()
-                ) {
-                    advanceNextPhoto()
-                }
+            delay(cfg.slideDurationSeconds.coerceAtLeast(3) * 1000L)
+            if (!_isSlideshowPaused.value &&
+                _currentScreen.value == AppScreen.SLIDESHOW &&
+                activePhotos.value.isNotEmpty()
+            ) {
+                advanceNextPhoto()
             }
         }
     }
 
+    private fun startLoadWatchdog() {
+        watchdogJob?.cancel()
+        watchdogJob = viewModelScope.launch {
+            delay(20_000L)
+            if (!isCurrentPhotoDisplayed &&
+                !_isSlideshowPaused.value &&
+                _currentScreen.value == AppScreen.SLIDESHOW &&
+                activePhotos.value.isNotEmpty()
+            ) {
+                advanceNextPhoto()
+            }
+        }
+    }
+
+    fun onCurrentPhotoDisplayed() {
+        if (isCurrentPhotoDisplayed) return
+        isCurrentPhotoDisplayed = true
+        watchdogJob?.cancel()
+        preloadUpcomingPhoto()
+        scheduleAdvanceAfterDisplay(settings.value)
+    }
+
     fun advanceNextPhoto() {
+        isCurrentPhotoDisplayed = false
+        timerJob?.cancel()
         val next = engine.next()
         _currentPhoto.value = next
-        preloadUpcomingPhoto()
-        // Reset countdown timer so manual skip gives a full photo duration.
-        restartSlideshowTimer(settings.value)
+        if (next != null) startLoadWatchdog()
     }
 
     fun goPreviousPhoto() {
+        isCurrentPhotoDisplayed = false
+        timerJob?.cancel()
         val prev = engine.previous()
         _currentPhoto.value = prev
-        restartSlideshowTimer(settings.value)
+        if (prev != null) startLoadWatchdog()
     }
 
     fun toggleSlideshowPause() {
         val nextPaused = !_isSlideshowPaused.value
         _isSlideshowPaused.value = nextPaused
+        if (!nextPaused && _currentPhoto.value != null && isCurrentPhotoDisplayed) {
+            scheduleAdvanceAfterDisplay(settings.value)
+        }
         showToast(if (nextPaused) "Slideshow Paused" else "Slideshow Resumed")
     }
 

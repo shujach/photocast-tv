@@ -205,6 +205,7 @@ fun SlideshowScreen(
         // Photo Transition Canvas
         AnimatedContent(
             targetState = currentPhoto,
+            contentKey = { it.uriOrPath },
             transitionSpec = {
                 when (settings.transitionType) {
                     TransitionType.FADE, TransitionType.SLOW_ZOOM ->
@@ -220,6 +221,7 @@ fun SlideshowScreen(
             PhotoSlideFrame(
                 photo = photo,
                 settings = settings,
+                onPhotoDisplayed = { viewModel.onCurrentPhotoDisplayed() },
                 onLoadError = { viewModel.advanceNextPhoto() }
             )
         }
@@ -321,6 +323,7 @@ fun SlideshowScreen(
 private fun PhotoSlideFrame(
     photo: CachedPhotoEntity,
     settings: AppSettings,
+    onPhotoDisplayed: () -> Unit,
     onLoadError: () -> Unit
 ) {
     val context = LocalContext.current
@@ -358,36 +361,32 @@ private fun PhotoSlideFrame(
     )
     val loadState = painter.state
 
-    LaunchedEffect(loadState) {
-        if (loadState is AsyncImagePainter.State.Error) {
-            delay(2500L)
-            onLoadError()
+    LaunchedEffect(loadState, photo.uriOrPath) {
+        when (loadState) {
+            is AsyncImagePainter.State.Success -> onPhotoDisplayed()
+            is AsyncImagePainter.State.Error -> {
+                delay(2500L)
+                onLoadError()
+            }
+            else -> Unit
         }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
-        // Ambient Blurred Backdrop when in Fit mode (reuses the same decoded painter!)
+        // Ambient Backdrop when in Fit mode (software-safe, avoids RenderEffect black-screen on some TV GPUs)
         if (settings.scaleMode == ScaleMode.FIT && settings.ambientBlurredBackdrop && loadState is AsyncImagePainter.State.Success) {
-            val blurModifier = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                Modifier
-                    .fillMaxSize()
-                    .blur(26.dp)
-                    .alpha(0.45f)
-            } else {
-                Modifier
-                    .fillMaxSize()
-                    .alpha(0.28f)
-            }
             Image(
                 painter = painter,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                modifier = blurModifier
+                modifier = Modifier
+                    .fillMaxSize()
+                    .alpha(0.24f)
             )
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color.Black.copy(alpha = 0.32f))
+                    .background(Color.Black.copy(alpha = 0.55f))
             )
         }
 

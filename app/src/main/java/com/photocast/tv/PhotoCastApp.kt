@@ -49,6 +49,7 @@ class PhotoCastApp : Application(), ImageLoaderFactory {
             .components {
                 add(SmbCoilFetcher.Factory(this@PhotoCastApp, smbClientManager))
             }
+            .allowHardware(false)
             .memoryCache {
                 MemoryCache.Builder(this)
                     .maxSizePercent(0.22)

@@ -318,15 +318,13 @@ async function sendYtKey() {
       player = new YT.Player('player', {
         width: '100%',
         height: '100%',
-        host: 'https://www.youtube-nocookie.com',
         playerVars: {
           autoplay: 1,
           controls: 1,
           rel: 0,
           playsinline: 1,
           modestbranding: 1,
-          enablejsapi: 1,
-          origin: window.location.origin
+          enablejsapi: 1
         },
         events: {
           onReady: function() { AndroidPlayer.onPlayerReady(); },
