@@ -84,4 +84,29 @@ class SlideshowEngineTest {
         assertEquals(p2.uriOrPath, engine.next()!!.uriOrPath)
         assertEquals(p3.uriOrPath, engine.next()!!.uriOrPath)
     }
+
+    @Test
+    fun `random mix spreads folders without back-to-back repeats and favors large folders mildly`() {
+        val photos = mutableListOf<CachedPhotoEntity>()
+        photos += (1..700).map { makePhoto(1, "BigAlbum", "big_$it.jpg") }
+        for (f in 1..20) {
+            photos += (1..10).map { makePhoto(2, "Small_$f", "s_${f}_$it.jpg") }
+        }
+        val engine = SlideshowEngine(Random(99))
+        engine.updateLibrary(photos, PlayMode.RANDOM_MIX)
+
+        var prevFolder: String? = null
+        val seenFolders = mutableSetOf<String>()
+        var bigCount = 0
+        val draws = 23 // 1 full weighted cycle (20*1 + 1*3 = 23)
+        repeat(draws) {
+            val pic = engine.next()!!
+            assertTrue("Folder ${pic.folderKey} repeated back-to-back!", pic.folderKey != prevFolder)
+            prevFolder = pic.folderKey
+            seenFolders.add(pic.folderKey)
+            if (pic.folderKey == "BigAlbum") bigCount++
+        }
+        assertEquals("Expected all 21 folders within one weighted cycle", 21, seenFolders.size)
+        assertTrue("Expected BigAlbum (600+) 2..4 times, got $bigCount", bigCount in 2..4)
+    }
 }

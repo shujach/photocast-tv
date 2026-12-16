@@ -190,7 +190,10 @@ class SmbClientManager(
 
                                 for (item in items) {
                                     val name = item.fileName
-                                    if (name == "." || name == ".." || name.startsWith(".")) continue
+                                    if (name == "." || name == ".." || name.startsWith(".") ||
+                                        name.startsWith("$") ||
+                                        name.equals("System Volume Information", ignoreCase = true)
+                                    ) continue
                                     val childRel = if (currentSub.isEmpty()) name else "$currentSub\\$name"
                                     val isDir = EnumWithValue.EnumUtils.isSet(
                                         item.fileAttributes,

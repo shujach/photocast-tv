@@ -23,9 +23,11 @@ class SlideshowEngine(
     private var shuffleDeck: MutableList<CachedPhotoEntity> = mutableListOf()
     private var shuffleCursor = 0
 
-    // Random Mix state: per-folder shuffled queues & cached folder index for O(1) lookup on 30k+ libraries
+    // Random Mix state: per-folder shuffled queues & weighted folder cycle for variety + mild large-folder weighting
     private val folderBuckets = linkedMapOf<String, MutableList<CachedPhotoEntity>>()
     private var folderMap: Map<String, List<CachedPhotoEntity>> = emptyMap()
+    private val folderCycle = mutableListOf<String>()
+    private val recentFolders = ArrayDeque<String>()
     private var queuedNext: CachedPhotoEntity? = null
 
     fun updateLibrary(photos: List<CachedPhotoEntity>, playMode: PlayMode) {
@@ -54,6 +56,8 @@ class SlideshowEngine(
         shuffleDeck.clear()
         shuffleCursor = 0
         folderBuckets.clear()
+        folderCycle.clear()
+        recentFolders.clear()
 
         if (pool.isEmpty()) {
             currentPhoto = null
@@ -95,11 +99,29 @@ class SlideshowEngine(
 
     private fun rebuildFolderBuckets() {
         folderBuckets.clear()
+        folderCycle.clear()
+        recentFolders.clear()
         val grouped = pool.groupBy { it.folderKey }
         folderMap = grouped
         grouped.forEach { (folder, items) ->
             folderBuckets[folder] = items.shuffled(random).toMutableList()
         }
+        refillFolderCycle()
+    }
+
+    private fun refillFolderCycle() {
+        val weighted = mutableListOf<String>()
+        folderMap.forEach { (folder, items) ->
+            // Mildly favor large folders (2x for >=100 photos, 3x for >=600 photos)
+            // without letting huge folders drown out small ones.
+            val weight = when {
+                items.size >= 600 -> 3
+                items.size >= 100 -> 2
+                else -> 1
+            }
+            repeat(weight) { weighted.add(folder) }
+        }
+        folderCycle.addAll(weighted.shuffled(random))
     }
 
     fun next(): CachedPhotoEntity? {
@@ -168,18 +190,35 @@ class SlideshowEngine(
         if (folderBuckets.isEmpty()) {
             rebuildFolderBuckets()
         }
-
-        val allKeys = folderBuckets.keys.toList()
-        val curFolder = currentPhoto?.folderKey
-        val candidateKeys = if (allKeys.size > 1 && curFolder != null) {
-            // Only avoid repeating a folder back-to-back if that folder has just 1 photo.
-            val curBucketSize = folderMap[curFolder]?.size ?: 0
-            if (curBucketSize <= 1) allKeys.filter { it != curFolder } else allKeys
-        } else {
-            allKeys
+        if (folderCycle.isEmpty()) {
+            refillFolderCycle()
         }
 
-        val chosenFolderKey = candidateKeys[random.nextInt(candidateKeys.size)]
+        val curFolder = currentPhoto?.folderKey
+        var pickIdx = folderCycle.indexOfFirst { it != curFolder && it !in recentFolders }
+        if (pickIdx < 0) {
+            pickIdx = folderCycle.indexOfFirst { it != curFolder }
+        }
+        if (pickIdx < 0 && folderMap.size > 1) {
+            // Only curFolder entries remain at the end of this cycle; refill next cycle early to avoid back-to-back repeat
+            refillFolderCycle()
+            pickIdx = folderCycle.indexOfFirst { it != curFolder && it !in recentFolders }
+                .takeIf { it >= 0 }
+                ?: folderCycle.indexOfFirst { it != curFolder }.takeIf { it >= 0 }
+                ?: 0
+        } else if (pickIdx < 0) {
+            pickIdx = 0
+        }
+
+        val chosenFolderKey = folderCycle.removeAt(pickIdx)
+        val maxRecent = if (folderMap.size <= 1) 0 else minOf(25, (folderMap.size - 1) / 2).coerceAtLeast(1)
+        if (maxRecent > 0) {
+            recentFolders.addLast(chosenFolderKey)
+            while (recentFolders.size > maxRecent) {
+                recentFolders.removeFirst()
+            }
+        }
+
         val folderItems = folderMap[chosenFolderKey].orEmpty()
         val bucket = folderBuckets[chosenFolderKey]
             ?: folderItems.shuffled(random).toMutableList()
