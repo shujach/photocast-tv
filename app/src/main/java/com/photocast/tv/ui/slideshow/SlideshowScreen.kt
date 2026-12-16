@@ -89,6 +89,7 @@ import com.photocast.tv.data.db.CachedPhotoEntity
 import com.photocast.tv.data.db.MusicLinkEntity
 import com.photocast.tv.data.db.ScaleMode
 import com.photocast.tv.data.db.TransitionType
+import com.photocast.tv.data.local.ImageExtensions
 import com.photocast.tv.data.prefs.AppSettings
 import com.photocast.tv.ui.AppScreen
 import com.photocast.tv.ui.MainViewModel
@@ -169,9 +170,15 @@ fun SlideshowScreen(
         }
         when (result) {
             is SuccessResult -> {
+                val bmp = (result.drawable as? BitmapDrawable)?.bitmap
+                val w = bmp?.width ?: result.drawable.intrinsicWidth
+                val h = bmp?.height ?: result.drawable.intrinsicHeight
+                if (ImageExtensions.isTinyRenderedImage(w, h, settings.minPhotoSizeKb > 0)) {
+                    viewModel.advanceNextPhoto()
+                    return@LaunchedEffect
+                }
                 loadErrorText = null
-                val bmp = (result.drawable as? BitmapDrawable)?.bitmap?.asImageBitmap()
-                visibleSlide = LoadedSlide(currentPhoto, bmp)
+                visibleSlide = LoadedSlide(currentPhoto, bmp?.asImageBitmap())
                 viewModel.onCurrentPhotoDisplayed()
             }
             is ErrorResult -> {

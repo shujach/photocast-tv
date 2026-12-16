@@ -397,6 +397,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setShowFilename(enabled: Boolean) = viewModelScope.launch { settingsRepo.setShowFilename(enabled) }
     fun setShowMusicOverlay(enabled: Boolean) = viewModelScope.launch { settingsRepo.setShowMusicOverlay(enabled) }
     fun setRescanOnStartup(enabled: Boolean) = viewModelScope.launch { settingsRepo.setRescanOnStartup(enabled) }
+    fun setMinPhotoSizeKb(kb: Int) = viewModelScope.launch {
+        settingsRepo.setMinPhotoSizeKb(kb)
+        val label = if (kb <= 0) "Off" else "$kb KB"
+        showToast("Icon filter: $label (Rescan Sources to update)")
+    }
     fun setAutoStartOnBoot(enabled: Boolean) = viewModelScope.launch { settingsRepo.setAutoStartOnBoot(enabled) }
     fun setNightDimEnabled(enabled: Boolean) = viewModelScope.launch { settingsRepo.setNightDimEnabled(enabled) }
     fun setNightDimHours(startHour: Int, endHour: Int) = viewModelScope.launch {
@@ -580,9 +585,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private suspend fun scanSingleSource(source: PhotoSourceEntity) {
         runCatching {
+            val minBytes = settings.value.minPhotoSizeKb.coerceAtLeast(0) * 1024L
             val found = when (source.type) {
-                SourceType.LOCAL_USB -> localScanner.scanLocalDirectoryRecursively(source.id, source.location)
-                SourceType.SAF_URI -> localScanner.scanSafTreeRecursively(source.id, source.location)
+                SourceType.LOCAL_USB -> localScanner.scanLocalDirectoryRecursively(source.id, source.location, minBytes)
+                SourceType.SAF_URI -> localScanner.scanSafTreeRecursively(source.id, source.location, minBytes)
                 SourceType.SMB_LAN -> smbManager.scanSourceRecursively(source)
             }
             db.cachedPhotoDao().replacePhotosForSource(source.id, found)

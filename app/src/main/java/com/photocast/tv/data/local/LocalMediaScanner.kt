@@ -19,11 +19,35 @@ data class StorageRoot(
 
 object ImageExtensions {
     val SUPPORTED = setOf("jpg", "jpeg", "png", "webp", "heic", "heif", "bmp", "gif")
+    const val MIN_SLIDESHOW_DIMENSION_PX = 240
 
     fun isImageFileName(name: String): Boolean {
         val dot = name.lastIndexOf('.')
         if (dot < 0 || dot == name.length - 1) return false
         return name.substring(dot + 1).lowercase() in SUPPORTED
+    }
+
+    fun shouldIncludeImage(name: String, byteSize: Long, minSizeBytes: Long): Boolean {
+        if (!isImageFileName(name)) return false
+        if (minSizeBytes <= 0L) return true
+        if (byteSize > 0L && byteSize < minSizeBytes) return false
+        val lower = name.lowercase()
+        if (byteSize in 1L..200_000L && (
+                lower == "folder.jpg" ||
+                    lower == "folder.png" ||
+                    lower.startsWith("albumart") ||
+                    lower.startsWith("favicon.")
+                )
+        ) {
+            return false
+        }
+        return true
+    }
+
+    fun isTinyRenderedImage(widthPx: Int, heightPx: Int, filterEnabled: Boolean): Boolean {
+        if (!filterEnabled) return false
+        return (widthPx in 1 until MIN_SLIDESHOW_DIMENSION_PX) ||
+            (heightPx in 1 until MIN_SLIDESHOW_DIMENSION_PX)
     }
 }
 
@@ -88,7 +112,8 @@ class LocalMediaScanner(private val context: Context) {
 
     suspend fun scanLocalDirectoryRecursively(
         sourceId: Long,
-        rootPath: String
+        rootPath: String,
+        minSizeBytes: Long = 40L * 1024L
     ): List<CachedPhotoEntity> = withContext(Dispatchers.IO) {
         val rootDir = File(rootPath)
         if (!rootDir.exists() || !rootDir.isDirectory) {
@@ -109,7 +134,9 @@ class LocalMediaScanner(private val context: Context) {
                 if (entry.name.startsWith(".")) continue
                 if (entry.isDirectory) {
                     stack.addLast(entry)
-                } else if (entry.isFile && ImageExtensions.isImageFileName(entry.name)) {
+                } else if (entry.isFile &&
+                    ImageExtensions.shouldIncludeImage(entry.name, entry.length(), minSizeBytes)
+                ) {
                     results.add(
                         CachedPhotoEntity(
                             sourceId = sourceId,
@@ -128,7 +155,8 @@ class LocalMediaScanner(private val context: Context) {
 
     suspend fun scanSafTreeRecursively(
         sourceId: Long,
-        treeUriString: String
+        treeUriString: String,
+        minSizeBytes: Long = 40L * 1024L
     ): List<CachedPhotoEntity> = withContext(Dispatchers.IO) {
         val treeUri = Uri.parse(treeUriString)
         val rootDoc = DocumentFile.fromTreeUri(context, treeUri)
@@ -149,7 +177,9 @@ class LocalMediaScanner(private val context: Context) {
                 if (name.startsWith(".")) continue
                 if (child.isDirectory) {
                     stack.addLast(child to "$folderPath/$name")
-                } else if (child.isFile && ImageExtensions.isImageFileName(name)) {
+                } else if (child.isFile &&
+                    ImageExtensions.shouldIncludeImage(name, child.length(), minSizeBytes)
+                ) {
                     results.add(
                         CachedPhotoEntity(
                             sourceId = sourceId,

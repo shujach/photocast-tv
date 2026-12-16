@@ -43,7 +43,8 @@ data class AppSettings(
     val nightDimStrengthPercent: Int = 45,
     val sleepTimerMinutes: Int = 0,
     val lastMusicId: Long = -1L,
-    val githubRepoSlug: String = "shujach/photocast-tv"
+    val githubRepoSlug: String = "shujach/photocast-tv",
+    val minPhotoSizeKb: Int = 40
 )
 
 class SettingsRepository(private val context: Context) {
@@ -70,6 +71,7 @@ class SettingsRepository(private val context: Context) {
         val SLEEP_TIMER_MINUTES = intPreferencesKey("sleep_timer_minutes")
         val LAST_MUSIC_ID = longPreferencesKey("last_music_id")
         val GITHUB_REPO_SLUG = stringPreferencesKey("github_repo_slug")
+        val MIN_PHOTO_SIZE_KB = intPreferencesKey("min_photo_size_kb")
     }
 
     private val encryptedPrefs: SharedPreferences by lazy {
@@ -118,7 +120,8 @@ class SettingsRepository(private val context: Context) {
             sleepTimerMinutes = prefs[Keys.SLEEP_TIMER_MINUTES] ?: 0,
             lastMusicId = prefs[Keys.LAST_MUSIC_ID] ?: -1L,
             githubRepoSlug = prefs[Keys.GITHUB_REPO_SLUG]?.ifBlank { "shujach/photocast-tv" }
-                ?: "shujach/photocast-tv"
+                ?: "shujach/photocast-tv",
+            minPhotoSizeKb = prefs[Keys.MIN_PHOTO_SIZE_KB] ?: 40
         )
     }
 
@@ -149,6 +152,7 @@ class SettingsRepository(private val context: Context) {
     suspend fun setSleepTimerMinutes(minutes: Int) = update { it[Keys.SLEEP_TIMER_MINUTES] = minutes }
     suspend fun setLastMusicId(id: Long) = update { it[Keys.LAST_MUSIC_ID] = id }
     suspend fun setGithubRepoSlug(slug: String) = update { it[Keys.GITHUB_REPO_SLUG] = slug.trim() }
+    suspend fun setMinPhotoSizeKb(kb: Int) = update { it[Keys.MIN_PHOTO_SIZE_KB] = kb.coerceAtLeast(0) }
 
     fun saveSmbPassword(sourceId: Long, password: String) {
         encryptedPrefs.edit().putString("smb_pw_$sourceId", password).apply()

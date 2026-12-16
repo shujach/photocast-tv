@@ -2,8 +2,10 @@ package com.photocast.tv
 
 import com.photocast.tv.data.db.CachedPhotoEntity
 import com.photocast.tv.data.db.PlayMode
+import com.photocast.tv.data.local.ImageExtensions
 import com.photocast.tv.data.photos.SlideshowEngine
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -108,5 +110,19 @@ class SlideshowEngineTest {
         }
         assertEquals("Expected all 21 folders within one weighted cycle", 21, seenFolders.size)
         assertTrue("Expected BigAlbum (600+) 2..4 times, got $bigCount", bigCount in 2..4)
+    }
+
+    @Test
+    fun `small icon and thumbnail filtering excludes tiny images`() {
+        val minBytes = 40L * 1024L
+        assertFalse(ImageExtensions.shouldIncludeImage("icon.png", 8_000L, minBytes))
+        assertFalse(ImageExtensions.shouldIncludeImage("Folder.jpg", 75_000L, minBytes))
+        assertFalse(ImageExtensions.shouldIncludeImage("AlbumArtSmall.jpg", 55_000L, minBytes))
+        assertTrue(ImageExtensions.shouldIncludeImage("vacation.jpg", 120_000L, minBytes))
+        assertTrue(ImageExtensions.shouldIncludeImage("small_icon.png", 4_000L, 0L))
+
+        assertTrue(ImageExtensions.isTinyRenderedImage(128, 128, filterEnabled = true))
+        assertFalse(ImageExtensions.isTinyRenderedImage(800, 600, filterEnabled = true))
+        assertFalse(ImageExtensions.isTinyRenderedImage(128, 128, filterEnabled = false))
     }
 }

@@ -40,6 +40,7 @@ import com.photocast.tv.PhotoCastApp
 import com.photocast.tv.data.db.CachedPhotoEntity
 import com.photocast.tv.data.db.ScaleMode
 import com.photocast.tv.data.db.TransitionType
+import com.photocast.tv.data.local.ImageExtensions
 import com.photocast.tv.data.photos.SlideshowEngine
 import com.photocast.tv.data.prefs.AppSettings
 import com.photocast.tv.data.server.CompanionCommand
@@ -756,7 +757,7 @@ class SlideshowOverlayService : Service() {
                 currentPhoto = photo
                 val loaded = loadAndRenderPhoto(photo)
                 if (!loaded) {
-                    delay(900L)
+                    delay(250L)
                     currentPhoto = engine.next()
                     continue
                 }
@@ -774,9 +775,11 @@ class SlideshowOverlayService : Service() {
         serviceScope.launch {
             slideLoopJob?.cancel()
             slideLoopJob = null
-            currentPhoto = if (forward) engine.next() else engine.previous()
-            val photo = currentPhoto ?: return@launch
-            loadAndRenderPhoto(photo)
+            repeat(5) {
+                currentPhoto = if (forward) engine.next() else engine.previous()
+                val photo = currentPhoto ?: return@launch
+                if (loadAndRenderPhoto(photo)) return@repeat
+            }
             if (OverlayController.isOverlayVisible.value &&
                 !OverlayController.isActivityInForeground.value &&
                 !OverlayController.isPaused.value
@@ -811,6 +814,16 @@ class SlideshowOverlayService : Service() {
         val result = withTimeoutOrNull(22_000L) {
             imageLoader.execute(req)
         } as? SuccessResult ?: return false
+
+        val d = result.drawable
+        if (ImageExtensions.isTinyRenderedImage(
+                d.intrinsicWidth,
+                d.intrinsicHeight,
+                currentSettings.minPhotoSizeKb > 0
+            )
+        ) {
+            return false
+        }
 
         val target = if (useFront) frontImage else backImage
         val other = if (useFront) backImage else frontImage

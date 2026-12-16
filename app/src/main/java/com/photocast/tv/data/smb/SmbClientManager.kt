@@ -26,6 +26,7 @@ import com.photocast.tv.data.db.PhotoSourceEntity
 import com.photocast.tv.data.local.ImageExtensions
 import com.photocast.tv.data.prefs.SettingsRepository
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import okio.Buffer
 import java.util.EnumSet
@@ -167,6 +168,7 @@ class SmbClientManager(
     suspend fun scanSourceRecursively(source: PhotoSourceEntity): List<CachedPhotoEntity> =
         withContext(Dispatchers.IO) {
             val password = settingsRepository.getSmbPassword(source.id)
+            val minSizeBytes = settingsRepository.settingsFlow.first().minPhotoSizeKb.coerceAtLeast(0) * 1024L
             val client = SMBClient(scanConfig)
             try {
                 client.connect(source.smbHost.trim()).use { connection ->
@@ -201,7 +203,7 @@ class SmbClientManager(
                                     )
                                     if (isDir) {
                                         stack.addLast(childRel)
-                                    } else if (ImageExtensions.isImageFileName(name)) {
+                                    } else if (ImageExtensions.shouldIncludeImage(name, item.endOfFile, minSizeBytes)) {
                                         results.add(
                                             CachedPhotoEntity(
                                                 sourceId = source.id,

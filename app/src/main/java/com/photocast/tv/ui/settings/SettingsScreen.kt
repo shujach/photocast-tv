@@ -148,6 +148,26 @@ fun SettingsScreen(
 
         Spacer(Modifier.height(18.dp))
 
+        SectionTitle("Skip Small Icons & Thumbnails")
+        val sizePresets = listOf(0, 25, 40, 80, 150)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            sizePresets.forEach { kb ->
+                TvButton(
+                    text = if (kb == 0) "Off" else "$kb KB+",
+                    selected = settings.minPhotoSizeKb == kb,
+                    onClick = { viewModel.setMinPhotoSizeKb(kb) }
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Text(
+            text = "Ignores tiny icons, album art & images smaller than ${settings.minPhotoSizeKb} KB (or under 240px) during scan & playback. Rescan Sources after changing.",
+            color = TvColors.TextSecondary,
+            style = MaterialTheme.typography.bodySmall
+        )
+
+        Spacer(Modifier.height(18.dp))
+
         SectionTitle("Screen Fit & Overlays")
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             ScaleMode.entries.forEach { mode ->
