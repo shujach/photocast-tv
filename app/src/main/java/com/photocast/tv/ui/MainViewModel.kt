@@ -1,11 +1,13 @@
 package com.photocast.tv.ui
 
 import android.app.Application
+import android.graphics.drawable.BitmapDrawable
 import android.net.Uri
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import coil.imageLoader
 import coil.request.ImageRequest
+import coil.request.SuccessResult
 import coil.size.Precision
 import com.photocast.tv.PhotoCastApp
 import com.photocast.tv.data.db.CachedPhotoEntity
@@ -17,6 +19,7 @@ import com.photocast.tv.data.db.PlayerSize
 import com.photocast.tv.data.db.ScaleMode
 import com.photocast.tv.data.db.SourceType
 import com.photocast.tv.data.db.TransitionType
+import com.photocast.tv.data.local.ImageExtensions
 import com.photocast.tv.data.music.YouTubeProfileData
 import com.photocast.tv.data.music.YouTubeSearchResult
 import com.photocast.tv.data.music.YouTubeUrlParser
@@ -29,6 +32,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -274,7 +278,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         watchdogJob?.cancel()
         if (!isActivityInForeground) return
         watchdogJob = viewModelScope.launch {
-            delay(15_000L)
+            delay(22_000L)
             if (isActivityInForeground &&
                 !isCurrentPhotoDisplayed &&
                 !_isSlideshowPaused.value &&
@@ -293,15 +297,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         preloadJob?.cancel()
         if (!isActivityInForeground) return
         val cfg = settings.value
-        val preloadDelayMs = when {
-            _isMusicPlaying.value && cfg.slideDurationSeconds < 10 -> 1500L
-            _isMusicPlaying.value -> 2500L
-            else -> 800L
-        }
+        val preloadDelayMs = if (_isMusicPlaying.value) 800L else 350L
         preloadJob = viewModelScope.launch {
             delay(preloadDelayMs)
             if (isActivityInForeground && isCurrentPhotoDisplayed && _currentScreen.value == AppScreen.SLIDESHOW) {
-                preloadUpcomingPhoto()
+                preloadUpcomingPhoto(cfg.minPhotoSizeKb > 0)
             }
         }
         scheduleAdvanceAfterDisplay(cfg)
@@ -362,14 +362,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun preloadUpcomingPhoto() {
-        val upcoming = engine.peekUpcoming() ?: return
-        val req = ImageRequest.Builder(app)
-            .data(Uri.parse(upcoming.uriOrPath))
-            .size(1920, 1080)
-            .precision(Precision.INEXACT)
-            .build()
-        app.imageLoader.enqueue(req)
+    private suspend fun preloadUpcomingPhoto(filterTiny: Boolean) {
+        var candidate = engine.peekUpcoming()
+        var attempts = 0
+        while (candidate != null && attempts < 4) {
+            val req = ImageRequest.Builder(app)
+                .data(Uri.parse(candidate.uriOrPath))
+                .size(1920, 1080)
+                .precision(Precision.INEXACT)
+                .build()
+            val result = withTimeoutOrNull(16_000L) {
+                app.imageLoader.execute(req)
+            } as? SuccessResult
+            if (result != null) {
+                val bmp = (result.drawable as? BitmapDrawable)?.bitmap
+                val w = bmp?.width ?: result.drawable.intrinsicWidth
+                val h = bmp?.height ?: result.drawable.intrinsicHeight
+                if (!ImageExtensions.isTinyRenderedImage(w, h, filterTiny)) {
+                    return
+                }
+            }
+            attempts++
+            candidate = engine.dropQueuedUpcomingAndPeekNext()
+        }
     }
 
     // --- Settings mutators ---

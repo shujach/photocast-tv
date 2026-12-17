@@ -9,6 +9,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.graphics.Color
 import android.graphics.PixelFormat
+import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.StateListDrawable
 import android.net.Uri
@@ -46,9 +47,11 @@ import com.photocast.tv.data.photos.SlideshowEngine
 import com.photocast.tv.data.prefs.AppSettings
 import com.photocast.tv.data.server.CompanionCommand
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -90,7 +93,8 @@ class SlideshowOverlayService : Service() {
     private var countdownJob: Job? = null
     private var slideLoopJob: Job? = null
     private var manualStepJob: Job? = null
-    private var preloadJob: Job? = null
+    private var prepareDeferred: Deferred<PreparedSlide?>? = null
+    private var preparedResult: PreparedSlide? = null
     private var controlBarAutoHideJob: Job? = null
     private var lastManualStepMs = 0L
     private var lastRenderedUri: String? = null
@@ -136,7 +140,8 @@ class SlideshowOverlayService : Service() {
         countdownJob?.cancel()
         slideLoopJob?.cancel()
         manualStepJob?.cancel()
-        preloadJob?.cancel()
+        prepareDeferred?.cancel()
+        preparedResult = null
         controlBarAutoHideJob?.cancel()
         serviceScope.cancel()
         if (windowAttached) {
@@ -761,19 +766,34 @@ class SlideshowOverlayService : Service() {
                 }
                 currentPhoto = photo
                 if (lastRenderedUri != photo.uriOrPath) {
-                    val loaded = loadAndRenderPhoto(photo)
+                    val ready = preparedResult?.takeIf { it.photo.uriOrPath == photo.uriOrPath }
+                    preparedResult = null
+                    val loaded = if (ready != null) {
+                        renderDrawable(ready.photo, ready.drawable)
+                        true
+                    } else {
+                        loadAndRenderPhoto(photo)
+                    }
                     if (!loaded) {
-                        delay(250L)
+                        delay(150L)
                         currentPhoto = engine.markCurrentSkippedAndNext()
                         continue
                     }
                 }
                 val durationMs = currentSettings.slideDurationSeconds.coerceAtLeast(3) * 1000L
-                scheduleNextPreload(durationMs)
+                val nextJob = startPrepareNextSlideAsync()
                 delay(durationMs)
-                if (isActive && !OverlayController.isPaused.value) {
-                    currentPhoto = engine.next()
+                if (!isActive || OverlayController.isPaused.value) continue
+
+                val readyNext = withTimeoutOrNull(8_000L) { nextJob.await() }
+                if (readyNext != null) {
+                    preparedResult = readyNext
+                } else {
+                    // Slow/stalled candidate didn't finish in duration + 8s: drop it cleanly so timer stays prompt
+                    nextJob.cancel()
+                    engine.dropQueuedUpcomingAndPeekNext()
                 }
+                currentPhoto = engine.next()
             }
         }
     }
@@ -785,7 +805,9 @@ class SlideshowOverlayService : Service() {
 
         slideLoopJob?.cancel()
         slideLoopJob = null
-        preloadJob?.cancel()
+        prepareDeferred?.cancel()
+        prepareDeferred = null
+        preparedResult = null
         manualStepJob?.cancel()
 
         manualStepJob = serviceScope.launch {
@@ -812,31 +834,37 @@ class SlideshowOverlayService : Service() {
         }
     }
 
-    private fun scheduleNextPreload(durationMs: Long) {
-        preloadJob?.cancel()
-        val upcoming = engine.peekUpcoming() ?: return
-        val preloadDelayMs = if (durationMs < 10_000L) 1500L else 2500L
-        preloadJob = serviceScope.launch {
-            delay(preloadDelayMs)
-            val req = ImageRequest.Builder(this@SlideshowOverlayService)
-                .data(Uri.parse(upcoming.uriOrPath))
-                .size(1920, 1080)
-                .precision(Precision.INEXACT)
-                .build()
-            imageLoader.enqueue(req)
+    private fun startPrepareNextSlideAsync(): Deferred<PreparedSlide?> {
+        prepareDeferred?.cancel()
+        preparedResult = null
+        val deferred = serviceScope.async {
+            delay(350L)
+            var candidate = engine.peekUpcoming()
+            var attempts = 0
+            while (candidate != null && attempts < 5 && isActive) {
+                val drawable = fetchValidDrawable(candidate, timeoutMs = 18_000L)
+                if (drawable != null) {
+                    return@async PreparedSlide(candidate, drawable)
+                }
+                attempts++
+                candidate = engine.dropQueuedUpcomingAndPeekNext()
+            }
+            null
         }
+        prepareDeferred = deferred
+        return deferred
     }
 
-    private suspend fun loadAndRenderPhoto(photo: CachedPhotoEntity): Boolean {
+    private suspend fun fetchValidDrawable(photo: CachedPhotoEntity, timeoutMs: Long = 18_000L): Drawable? {
         val req = ImageRequest.Builder(this@SlideshowOverlayService)
             .data(Uri.parse(photo.uriOrPath))
             .size(1920, 1080)
             .precision(Precision.INEXACT)
             .build()
 
-        val result = withTimeoutOrNull(12_000L) {
+        val result = withTimeoutOrNull(timeoutMs) {
             imageLoader.execute(req)
-        } as? SuccessResult ?: return false
+        } as? SuccessResult ?: return null
 
         val d = result.drawable
         if (ImageExtensions.isTinyRenderedImage(
@@ -845,9 +873,18 @@ class SlideshowOverlayService : Service() {
                 currentSettings.minPhotoSizeKb > 0
             )
         ) {
-            return false
+            return null
         }
+        return d
+    }
 
+    private suspend fun loadAndRenderPhoto(photo: CachedPhotoEntity): Boolean {
+        val drawable = fetchValidDrawable(photo) ?: return false
+        renderDrawable(photo, drawable)
+        return true
+    }
+
+    private fun renderDrawable(photo: CachedPhotoEntity, drawable: Drawable) {
         val target = if (useFront) frontImage else backImage
         val other = if (useFront) backImage else frontImage
         useFront = !useFront
@@ -858,7 +895,7 @@ class SlideshowOverlayService : Service() {
         target.scaleX = 1f
         target.scaleY = 1f
         target.translationX = 0f
-        target.setImageDrawable(result.drawable)
+        target.setImageDrawable(drawable)
         target.bringToFront()
         nightScrim.bringToFront()
         clockView.bringToFront()
@@ -913,8 +950,12 @@ class SlideshowOverlayService : Service() {
                 other.animate().alpha(0f).setDuration(800L).start()
             }
         }
-        return true
     }
+
+    private data class PreparedSlide(
+        val photo: CachedPhotoEntity,
+        val drawable: Drawable
+    )
 
     private data class WindowUiState(
         val inForeground: Boolean,

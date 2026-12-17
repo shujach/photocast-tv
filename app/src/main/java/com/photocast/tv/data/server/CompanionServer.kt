@@ -196,17 +196,6 @@ class CompanionServer(private val context: Context) {
   <h1>📺 PhotoCast TV Remote</h1>
 
   <div class="card">
-    <h2>🎵 Send YouTube Video or Playlist</h2>
-    <p class="hint">Paste any YouTube video, mix, or playlist link from your YouTube app Share button.</p>
-    <input id="ytUrl" placeholder="https://www.youtube.com/watch?v=... or playlist?list=..." />
-    <input id="ytTitle" placeholder="Optional label (e.g. Evening Jazz)" />
-    <div class="row">
-      <button onclick="sendYt(true)">▶ Play Now on TV</button>
-      <button class="purp" onclick="sendYt(false)">★ Save Only</button>
-    </div>
-  </div>
-
-  <div class="card">
     <h2>🪟 YouTube TV Overlay Mode</h2>
     <p class="hint">When using the built-in YouTube TV app, hide or show the photo slideshow from here without interrupting YouTube.</p>
     <div class="row" style="margin-bottom:8px;">
@@ -220,16 +209,11 @@ class CompanionServer(private val context: Context) {
   </div>
 
   <div class="card">
-    <h2>🎮 Quick TV Controls</h2>
-    <div class="row3" style="margin-bottom:8px;">
-      <button class="sec" onclick="ctrl('photo_prev')">⏮ Photo</button>
-      <button class="sec" onclick="ctrl('photo_toggle')">⏯ Slideshow</button>
-      <button class="sec" onclick="ctrl('photo_next')">⏭ Photo</button>
-    </div>
+    <h2>🎮 Slideshow Photo Controls</h2>
     <div class="row3">
-      <button class="sec" onclick="ctrl('music_toggle')">⏯ Music</button>
-      <button class="sec" onclick="ctrl('music_next')">⏭ Next Song</button>
-      <button class="sec" onclick="ctrl('music_move')">◰ Move Corner</button>
+      <button class="sec" onclick="ctrl('photo_prev')">⏮ Prev</button>
+      <button class="sec" onclick="ctrl('photo_toggle')">⏯ Pause/Play</button>
+      <button class="sec" onclick="ctrl('photo_next')">⏭ Next</button>
     </div>
   </div>
 
@@ -248,15 +232,6 @@ class CompanionServer(private val context: Context) {
     </div>
     <button onclick="sendSmb()" style="width:100%;">Add PC Folder to TV</button>
   </div>
-
-  <div class="card">
-    <h2>🔑 Optional YouTube Search API Key</h2>
-    <p class="hint">Paste a free YouTube Data API v3 key to enable native search cards directly on TV.</p>
-    <div class="row">
-      <input id="ytKey" placeholder="AIza..." style="margin-bottom:0;" />
-      <button class="sec" onclick="sendYtKey()">Save API Key</button>
-    </div>
-  </div>
 </div>
 
 <div id="toast" class="toast">Sent to TV!</div>
@@ -273,14 +248,6 @@ function showToast(msg, ok=true) {
 async function post(url, data) {
   const res = await fetch(url, { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(data) });
   return await res.json();
-}
-async function sendYt(playNow) {
-  const url = document.getElementById('ytUrl').value.trim();
-  const title = document.getElementById('ytTitle').value.trim();
-  if (!url) return showToast('Please paste a YouTube link first', false);
-  const r = await post('/api/youtube', { url, title, playNow });
-  if (r.ok) { document.getElementById('ytUrl').value=''; document.getElementById('ytTitle').value=''; showToast(playNow ? 'Playing on TV!' : 'Saved to TV Favorites!'); }
-  else showToast(r.error || 'Failed', false);
 }
 async function ctrl(action) {
   await post('/api/control', { action });
@@ -299,11 +266,6 @@ async function sendSmb() {
   });
   if (r.ok) { showToast('PC folder sent to TV & scanning!'); }
   else showToast(r.error || 'Error', false);
-}
-async function sendYtKey() {
-  const apiKey = document.getElementById('ytKey').value.trim();
-  await post('/api/ytkey', { apiKey });
-  showToast('YouTube API Key saved on TV');
 }
 </script>
 </body>

@@ -38,7 +38,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.photocast.tv.BuildConfig
 import com.photocast.tv.data.db.PlayMode
-import com.photocast.tv.data.db.PlayerSize
 import com.photocast.tv.data.db.ScaleMode
 import com.photocast.tv.data.db.TransitionType
 import com.photocast.tv.data.prefs.AppSettings
@@ -63,7 +62,6 @@ fun SettingsScreen(
     onBackToSlideshow: () -> Unit
 ) {
     val context = LocalContext.current
-    var apiKeyInput by remember { mutableStateOf(viewModel.getYouTubeApiKey()) }
     var repoSlugInput by remember(settings.githubRepoSlug) { mutableStateOf(settings.githubRepoSlug) }
 
     val durations = listOf(5, 8, 10, 15, 30, 60, 120, 300)
@@ -177,25 +175,6 @@ fun SettingsScreen(
                     onClick = { viewModel.setScaleMode(mode) }
                 )
             }
-            TvButton(
-                text = "Move Player (${settings.playerCorner.label})",
-                onClick = { viewModel.movePlayerCorner() }
-            )
-            TvButton(
-                text = if (settings.playerVisible) "Hide Player" else "Show Player",
-                onClick = { viewModel.setPlayerVisible(!settings.playerVisible) }
-            )
-        }
-        Spacer(Modifier.height(10.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Player Size:", color = TvColors.TextSecondary, style = MaterialTheme.typography.bodyMedium)
-            PlayerSize.entries.forEach { size ->
-                TvButton(
-                    text = size.label,
-                    selected = settings.playerSize == size,
-                    onClick = { viewModel.setPlayerSize(size) }
-                )
-            }
         }
         Spacer(Modifier.height(10.dp))
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -214,11 +193,6 @@ fun SettingsScreen(
                 label = "Show File & Subfolder Name Overlay",
                 checked = settings.showFilenameOverlay,
                 onToggle = { viewModel.setShowFilename(!settings.showFilenameOverlay) }
-            )
-            TvCheckboxRow(
-                label = "Show Music Now-Playing Badge",
-                checked = settings.showMusicOverlay,
-                onToggle = { viewModel.setShowMusicOverlay(!settings.showMusicOverlay) }
             )
         }
 
@@ -295,26 +269,6 @@ fun SettingsScreen(
                     onClick = { viewModel.startSleepTimer(mins) }
                 )
             }
-        }
-
-        Spacer(Modifier.height(18.dp))
-
-        SectionTitle("Optional YouTube Data API v3 Key (for native search cards)")
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            TvTextField(
-                value = apiKeyInput,
-                onValueChange = { apiKeyInput = it },
-                placeholder = "Paste AIza... key (or send via Phone QR)",
-                modifier = Modifier.weight(1f)
-            )
-            TvButton(
-                text = "Save Key",
-                onClick = { viewModel.saveYouTubeApiKey(apiKeyInput) }
-            )
         }
 
         Spacer(Modifier.height(18.dp))

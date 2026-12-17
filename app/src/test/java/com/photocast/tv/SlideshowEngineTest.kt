@@ -143,4 +143,19 @@ class SlideshowEngineTest {
         val backOne = engine.previous()!!
         assertEquals(shown1.uriOrPath, backOne.uriOrPath)
     }
+
+    @Test
+    fun `dropping broken upcoming during preload advances cleanly without touching backStack`() {
+        val photos = (1..4).map { makePhoto(1, "Album", "p_$it.jpg") }
+        val engine = SlideshowEngine(Random(1))
+        engine.updateLibrary(photos, PlayMode.SEQUENTIAL)
+
+        val first = engine.next()!!                         // p_1
+        assertEquals("p_2.jpg", engine.peekUpcoming()!!.fileName)
+        val afterDrop = engine.dropQueuedUpcomingAndPeekNext()!!
+        assertEquals("p_3.jpg", afterDrop.fileName)
+        val nextShown = engine.next()!!
+        assertEquals("p_3.jpg", nextShown.fileName)
+        assertEquals(first.uriOrPath, engine.previous()!!.uriOrPath)
+    }
 }

@@ -194,6 +194,19 @@ class SlideshowEngine(
         return queuedNext
     }
 
+    /**
+     * Discards an upcoming candidate that failed/was too small during background preload
+     * and picks the following candidate without altering currentPhoto or backStack.
+     */
+    fun dropQueuedUpcomingAndPeekNext(): CachedPhotoEntity? {
+        if (forwardStack.isNotEmpty()) {
+            forwardStack.removeLast()
+        } else {
+            queuedNext = null
+        }
+        return peekUpcoming()
+    }
+
     private fun generateNextInternal(): CachedPhotoEntity {
         if (pool.size == 1) return pool[0]
 

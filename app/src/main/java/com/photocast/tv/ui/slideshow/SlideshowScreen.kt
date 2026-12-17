@@ -39,15 +39,12 @@ import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.MusicNote
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PhotoLibrary
-import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.QrCode2
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shuffle
-import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -165,7 +162,7 @@ fun SlideshowScreen(
             .size(1920, 1080)
             .precision(Precision.INEXACT)
             .build()
-        val result = withTimeoutOrNull(12_000L) {
+        val result = withTimeoutOrNull(18_000L) {
             context.imageLoader.execute(req)
         }
         when (result) {
@@ -552,7 +549,7 @@ private fun QuickControlBar(
 
         Spacer(Modifier.height(10.dp))
 
-        // Row 2: Music & App Navigation (Music Hub placed right next to Play/Pause Music)
+        // Row 2: YouTube TV Overlay & App Navigation
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -561,34 +558,10 @@ private fun QuickControlBar(
             verticalAlignment = Alignment.CenterVertically
         ) {
             TvButton(
-                text = if (isMusicPlaying) "Pause Music" else "Play Music",
-                icon = Icons.Default.MusicNote,
-                onClick = { onInteract(); viewModel.toggleMusicPlayPause() }
-            )
-            TvButton(
-                text = "Music Hub",
-                icon = Icons.Default.MusicNote,
-                accent = true,
-                onClick = { onClose(); viewModel.navigateTo(AppScreen.MUSIC) }
-            )
-            TvButton(
                 text = "YT TV Overlay",
                 icon = Icons.Default.Layers,
+                accent = true,
                 onClick = { onOpenOverlayDialog() }
-            )
-            TvButton(
-                text = "Next Song",
-                icon = Icons.Default.SkipNext,
-                onClick = { onInteract(); viewModel.nextSong() }
-            )
-            TvButton(
-                text = "Corner",
-                icon = Icons.Default.PictureInPictureAlt,
-                onClick = { onInteract(); viewModel.movePlayerCorner() }
-            )
-            TvButton(
-                text = "Size: ${settings.playerSize.label}",
-                onClick = { onInteract(); viewModel.cyclePlayerSize() }
             )
             TvButton(
                 text = "Sources",
@@ -612,8 +585,19 @@ private fun QuickControlBar(
 @Composable
 private fun EmptyLibraryLanding(viewModel: MainViewModel) {
     val startFocus = remember { FocusRequester() }
+    var showOverlayDialog by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         runCatching { startFocus.requestFocus() }
+    }
+
+    if (showOverlayDialog) {
+        YouTubeOverlayDialog(
+            companionUrl = viewModel.getCompanionUrl(),
+            activePhotoCount = 0,
+            onPauseEmbeddedMusic = viewModel::pauseEmbeddedMusic,
+            onShowToast = viewModel::showToast,
+            onDismiss = { showOverlayDialog = false }
+        )
     }
 
     Column(
@@ -643,7 +627,7 @@ private fun EmptyLibraryLanding(viewModel: MainViewModel) {
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Slideshow photos from USB drives, local folders, or your Windows PC over Wi-Fi while playing YouTube music in the background.",
+            text = "Slideshow photos from USB drives, local folders, or your Windows PC over Wi-Fi on top of your YouTube TV app.",
             style = MaterialTheme.typography.bodyLarge,
             color = TvColors.TextSecondary
         )
@@ -658,10 +642,10 @@ private fun EmptyLibraryLanding(viewModel: MainViewModel) {
                 modifier = Modifier.focusRequester(startFocus)
             )
             TvButton(
-                text = "Choose YouTube Music",
-                icon = Icons.Default.MusicNote,
+                text = "YT TV Overlay",
+                icon = Icons.Default.Layers,
                 accent = true,
-                onClick = { viewModel.navigateTo(AppScreen.MUSIC) }
+                onClick = { showOverlayDialog = true }
             )
             TvButton(
                 text = "Phone QR Remote",
