@@ -14,6 +14,7 @@ import android.graphics.drawable.StateListDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
@@ -88,8 +89,11 @@ class SlideshowOverlayService : Service() {
     private var currentSettings = AppSettings()
     private var countdownJob: Job? = null
     private var slideLoopJob: Job? = null
+    private var manualStepJob: Job? = null
     private var preloadJob: Job? = null
     private var controlBarAutoHideJob: Job? = null
+    private var lastManualStepMs = 0L
+    private var lastRenderedUri: String? = null
     private val consumedDownKeys = mutableSetOf<Int>()
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -131,6 +135,7 @@ class SlideshowOverlayService : Service() {
     override fun onDestroy() {
         countdownJob?.cancel()
         slideLoopJob?.cancel()
+        manualStepJob?.cancel()
         preloadJob?.cancel()
         controlBarAutoHideJob?.cancel()
         serviceScope.cancel()
@@ -742,7 +747,7 @@ class SlideshowOverlayService : Service() {
     }
 
     private fun ensureSlideLoopRunning() {
-        if (slideLoopJob?.isActive == true) return
+        if (slideLoopJob?.isActive == true || manualStepJob?.isActive == true) return
         slideLoopJob = serviceScope.launch {
             while (isActive &&
                 OverlayController.isOverlayVisible.value &&
@@ -755,11 +760,13 @@ class SlideshowOverlayService : Service() {
                     continue
                 }
                 currentPhoto = photo
-                val loaded = loadAndRenderPhoto(photo)
-                if (!loaded) {
-                    delay(250L)
-                    currentPhoto = engine.next()
-                    continue
+                if (lastRenderedUri != photo.uriOrPath) {
+                    val loaded = loadAndRenderPhoto(photo)
+                    if (!loaded) {
+                        delay(250L)
+                        currentPhoto = engine.markCurrentSkippedAndNext()
+                        continue
+                    }
                 }
                 val durationMs = currentSettings.slideDurationSeconds.coerceAtLeast(3) * 1000L
                 scheduleNextPreload(durationMs)
@@ -772,13 +779,29 @@ class SlideshowOverlayService : Service() {
     }
 
     private fun stepManualSlide(forward: Boolean) {
-        serviceScope.launch {
-            slideLoopJob?.cancel()
-            slideLoopJob = null
-            repeat(5) {
-                currentPhoto = if (forward) engine.next() else engine.previous()
-                val photo = currentPhoto ?: return@launch
-                if (loadAndRenderPhoto(photo)) return@repeat
+        val now = SystemClock.uptimeMillis()
+        if (now - lastManualStepMs < 220L) return
+        lastManualStepMs = now
+
+        slideLoopJob?.cancel()
+        slideLoopJob = null
+        preloadJob?.cancel()
+        manualStepJob?.cancel()
+
+        manualStepJob = serviceScope.launch {
+            var candidate = if (forward) engine.next() else engine.previous()
+            var attempts = 0
+            while (candidate != null && attempts < 5 && isActive) {
+                currentPhoto = candidate
+                if (loadAndRenderPhoto(candidate)) {
+                    break
+                }
+                attempts++
+                candidate = if (forward) {
+                    engine.markCurrentSkippedAndNext()
+                } else {
+                    engine.discardCurrentAndPrevious()
+                }
             }
             if (OverlayController.isOverlayVisible.value &&
                 !OverlayController.isActivityInForeground.value &&
@@ -828,6 +851,7 @@ class SlideshowOverlayService : Service() {
         val target = if (useFront) frontImage else backImage
         val other = if (useFront) backImage else frontImage
         useFront = !useFront
+        lastRenderedUri = photo.uriOrPath
 
         target.animate().cancel()
         other.animate().cancel()

@@ -137,12 +137,21 @@ class SlideshowEngine(
             }
         }
 
-        val chosen = when {
-            forwardStack.isNotEmpty() -> forwardStack.removeLast()
-            queuedNext != null -> queuedNext!!.also { queuedNext = null }
-            else -> generateNextInternal()
-        }
+        val chosen = drawNextCandidate()
+        currentPhoto = chosen
+        return chosen
+    }
 
+    /**
+     * Advances when the current photo failed/was skipped before rendering,
+     * so unshown photos never pollute backStack history.
+     */
+    fun markCurrentSkippedAndNext(): CachedPhotoEntity? {
+        if (pool.isEmpty()) {
+            currentPhoto = null
+            return null
+        }
+        val chosen = drawNextCandidate()
         currentPhoto = chosen
         return chosen
     }
@@ -153,6 +162,24 @@ class SlideshowEngine(
         val prev = backStack.removeLast()
         currentPhoto = prev
         return prev
+    }
+
+    /**
+     * Steps backward without saving an unshown/broken current photo to forwardStack.
+     */
+    fun discardCurrentAndPrevious(): CachedPhotoEntity? {
+        if (backStack.isEmpty()) return currentPhoto
+        val prev = backStack.removeLast()
+        currentPhoto = prev
+        return prev
+    }
+
+    private fun drawNextCandidate(): CachedPhotoEntity {
+        return when {
+            forwardStack.isNotEmpty() -> forwardStack.removeLast()
+            queuedNext != null -> queuedNext!!.also { queuedNext = null }
+            else -> generateNextInternal()
+        }
     }
 
     /**

@@ -125,4 +125,22 @@ class SlideshowEngineTest {
         assertFalse(ImageExtensions.isTinyRenderedImage(800, 600, filterEnabled = true))
         assertFalse(ImageExtensions.isTinyRenderedImage(128, 128, filterEnabled = false))
     }
+
+    @Test
+    fun `skipping unshown photos keeps previous pointing to exact last displayed photo`() {
+        val photos = (1..5).map { makePhoto(1, "Album", "p_$it.jpg") }
+        val engine = SlideshowEngine(Random(3))
+        engine.updateLibrary(photos, PlayMode.SEQUENTIAL)
+
+        val shown1 = engine.next()!!       // p_1 (shown)
+        engine.next()                      // p_2 (suppose skipped/unshown)
+        engine.markCurrentSkippedAndNext() // p_3 (suppose skipped/unshown)
+        val shown2 = engine.markCurrentSkippedAndNext()!! // p_4 (shown)
+
+        assertEquals("Album/p_1.jpg", "${shown1.folderKey}/${shown1.fileName}")
+        assertEquals("Album/p_4.jpg", "${shown2.folderKey}/${shown2.fileName}")
+        // 1 click Back must go straight back to p_1 (not p_3 or p_2!)
+        val backOne = engine.previous()!!
+        assertEquals(shown1.uriOrPath, backOne.uriOrPath)
+    }
 }

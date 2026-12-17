@@ -281,7 +281,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _currentScreen.value == AppScreen.SLIDESHOW &&
                 activePhotos.value.isNotEmpty()
             ) {
-                advanceNextPhoto()
+                skipUnshownAndAdvanceNext()
             }
         }
     }
@@ -312,6 +312,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         timerJob?.cancel()
         preloadJob?.cancel()
         val next = engine.next()
+        _slideRevision.value++
+        _currentPhoto.value = next
+        if (next != null) startLoadWatchdog()
+    }
+
+    fun skipUnshownAndAdvanceNext() {
+        isCurrentPhotoDisplayed = false
+        timerJob?.cancel()
+        preloadJob?.cancel()
+        val next = engine.markCurrentSkippedAndNext()
         _slideRevision.value++
         _currentPhoto.value = next
         if (next != null) startLoadWatchdog()

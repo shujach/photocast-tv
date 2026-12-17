@@ -174,7 +174,7 @@ fun SlideshowScreen(
                 val w = bmp?.width ?: result.drawable.intrinsicWidth
                 val h = bmp?.height ?: result.drawable.intrinsicHeight
                 if (ImageExtensions.isTinyRenderedImage(w, h, settings.minPhotoSizeKb > 0)) {
-                    viewModel.advanceNextPhoto()
+                    viewModel.skipUnshownAndAdvanceNext()
                     return@LaunchedEffect
                 }
                 loadErrorText = null
@@ -185,13 +185,13 @@ fun SlideshowScreen(
                 loadErrorText = "Skipping ${currentPhoto.fileName}: ${result.throwable.message ?: "decode error"}"
                 delay(1000L)
                 loadErrorText = null
-                viewModel.advanceNextPhoto()
+                viewModel.skipUnshownAndAdvanceNext()
             }
             null -> {
                 loadErrorText = "Slow network on ${currentPhoto.fileName} — skipping"
                 delay(800L)
                 loadErrorText = null
-                viewModel.advanceNextPhoto()
+                viewModel.skipUnshownAndAdvanceNext()
             }
         }
     }
