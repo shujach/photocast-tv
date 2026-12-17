@@ -45,8 +45,8 @@ class SmbClientManager(
     private val settingsRepository: SettingsRepository
 ) {
     private val fetchConfig: SmbConfig = SmbConfig.builder()
-        .withTimeout(15, TimeUnit.SECONDS)
-        .withSoTimeout(20, TimeUnit.SECONDS)
+        .withTimeout(10, TimeUnit.SECONDS)
+        .withSoTimeout(12, TimeUnit.SECONDS)
         .withReadBufferSize(262144)
         .build()
 

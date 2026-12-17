@@ -165,7 +165,7 @@ fun SlideshowScreen(
             .size(1920, 1080)
             .precision(Precision.INEXACT)
             .build()
-        val result = withTimeoutOrNull(22_000L) {
+        val result = withTimeoutOrNull(12_000L) {
             context.imageLoader.execute(req)
         }
         when (result) {
@@ -183,13 +183,13 @@ fun SlideshowScreen(
             }
             is ErrorResult -> {
                 loadErrorText = "Skipping ${currentPhoto.fileName}: ${result.throwable.message ?: "decode error"}"
-                delay(1800L)
+                delay(1000L)
                 loadErrorText = null
                 viewModel.advanceNextPhoto()
             }
             null -> {
                 loadErrorText = "Slow network on ${currentPhoto.fileName} — skipping"
-                delay(1500L)
+                delay(800L)
                 loadErrorText = null
                 viewModel.advanceNextPhoto()
             }

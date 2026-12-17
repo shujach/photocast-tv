@@ -791,10 +791,10 @@ class SlideshowOverlayService : Service() {
 
     private fun scheduleNextPreload(durationMs: Long) {
         preloadJob?.cancel()
-        if (durationMs < 10_000L) return
         val upcoming = engine.peekUpcoming() ?: return
+        val preloadDelayMs = if (durationMs < 10_000L) 1500L else 2500L
         preloadJob = serviceScope.launch {
-            delay(3500L)
+            delay(preloadDelayMs)
             val req = ImageRequest.Builder(this@SlideshowOverlayService)
                 .data(Uri.parse(upcoming.uriOrPath))
                 .size(1920, 1080)
@@ -811,7 +811,7 @@ class SlideshowOverlayService : Service() {
             .precision(Precision.INEXACT)
             .build()
 
-        val result = withTimeoutOrNull(22_000L) {
+        val result = withTimeoutOrNull(12_000L) {
             imageLoader.execute(req)
         } as? SuccessResult ?: return false
 

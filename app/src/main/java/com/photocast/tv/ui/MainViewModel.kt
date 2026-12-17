@@ -274,7 +274,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         watchdogJob?.cancel()
         if (!isActivityInForeground) return
         watchdogJob = viewModelScope.launch {
-            delay(35_000L)
+            delay(15_000L)
             if (isActivityInForeground &&
                 !isCurrentPhotoDisplayed &&
                 !_isSlideshowPaused.value &&
@@ -293,13 +293,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         preloadJob?.cancel()
         if (!isActivityInForeground) return
         val cfg = settings.value
-        val shouldPreload = !_isMusicPlaying.value || cfg.slideDurationSeconds >= 10
-        if (shouldPreload) {
-            preloadJob = viewModelScope.launch {
-                delay(if (_isMusicPlaying.value) 3500L else 1200L)
-                if (isActivityInForeground && isCurrentPhotoDisplayed && _currentScreen.value == AppScreen.SLIDESHOW) {
-                    preloadUpcomingPhoto()
-                }
+        val preloadDelayMs = when {
+            _isMusicPlaying.value && cfg.slideDurationSeconds < 10 -> 1500L
+            _isMusicPlaying.value -> 2500L
+            else -> 800L
+        }
+        preloadJob = viewModelScope.launch {
+            delay(preloadDelayMs)
+            if (isActivityInForeground && isCurrentPhotoDisplayed && _currentScreen.value == AppScreen.SLIDESHOW) {
+                preloadUpcomingPhoto()
             }
         }
         scheduleAdvanceAfterDisplay(cfg)
