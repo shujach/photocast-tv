@@ -27,11 +27,13 @@ import com.photocast.tv.data.local.ImageExtensions
 import com.photocast.tv.data.prefs.SettingsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import okio.Buffer
 import java.util.EnumSet
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
 
 data class SmbTestResult(
     val success: Boolean,
@@ -47,8 +49,62 @@ class SmbClientManager(
     private val fetchConfig: SmbConfig = SmbConfig.builder()
         .withTimeout(15, TimeUnit.SECONDS)
         .withSoTimeout(18, TimeUnit.SECONDS)
-        .withReadBufferSize(262144)
+        .withReadBufferSize(1024 * 1024)
         .build()
+
+    private class PooledShare(
+        val client: SMBClient,
+        val connection: Connection,
+        val session: Session,
+        val diskShare: DiskShare
+    ) {
+        fun isHealthy(): Boolean = connection.isConnected && diskShare.isConnected
+        fun closeQuietly() {
+            runCatching { diskShare.close() }
+            runCatching { session.close() }
+            runCatching { connection.close() }
+            runCatching { client.close() }
+        }
+    }
+
+    private val sharePool = ConcurrentHashMap<Long, PooledShare>()
+    private val sourceLocks = ConcurrentHashMap<Long, ReentrantLock>()
+
+    private fun lockFor(sourceId: Long): ReentrantLock =
+        sourceLocks.computeIfAbsent(sourceId) { ReentrantLock() }
+
+    fun evictSource(sourceId: Long) {
+        val lock = lockFor(sourceId)
+        lock.lock()
+        try {
+            sharePool.remove(sourceId)?.closeQuietly()
+        } finally {
+            lock.unlock()
+        }
+    }
+
+    private fun getOrConnectShare(source: PhotoSourceEntity, password: String): PooledShare {
+        val existing = sharePool[source.id]
+        if (existing != null && existing.isHealthy()) {
+            return existing
+        }
+        sharePool.remove(source.id)?.closeQuietly()
+
+        val client = SMBClient(fetchConfig)
+        try {
+            val connection = client.connect(source.smbHost.trim())
+            val auth = createAuthContext(source.smbUsername, password, source.smbDomain)
+            val session = connection.authenticate(auth)
+            val diskShare = session.connectShare(source.smbShare.trim()) as? DiskShare
+                ?: throw IllegalStateException("Unable to open share ${source.smbShare}")
+            return PooledShare(client, connection, session, diskShare).also {
+                sharePool[source.id] = it
+            }
+        } catch (t: Throwable) {
+            runCatching { client.close() }
+            throw t
+        }
+    }
 
     private val scanConfig: SmbConfig = SmbConfig.builder()
         .withTimeout(60, TimeUnit.SECONDS)
@@ -226,7 +282,7 @@ class SmbClientManager(
             }
         }
 
-    fun openPhotoBytes(smbUri: Uri): ByteArray {
+    fun openPhotoToBuffer(smbUri: Uri): Buffer {
         val queryId = smbUri.getQueryParameter("id")?.toLongOrNull()
         val queryPath = smbUri.getQueryParameter("path")
 
@@ -240,49 +296,57 @@ class SmbClientManager(
             ?: throw IllegalStateException("Photo source #$sourceId removed")
         val password = settingsRepository.getSmbPassword(sourceId)
 
-        val client = SMBClient(fetchConfig)
+        val lock = lockFor(sourceId)
+        lock.lockInterruptibly()
         try {
-            client.connect(source.smbHost.trim()).use { connection ->
-                val auth = createAuthContext(source.smbUsername, password, source.smbDomain)
-                connection.authenticate(auth).use { session ->
-                    val ds = session.connectShare(source.smbShare.trim()) as? DiskShare
-                        ?: throw IllegalStateException("Unable to open share ${source.smbShare}")
-                    ds.use { diskShare ->
-                        val smbFile = diskShare.openFile(
-                            relativePath,
-                            EnumSet.of(
-                                AccessMask.FILE_READ_DATA,
-                                AccessMask.FILE_READ_ATTRIBUTES,
-                                AccessMask.SYNCHRONIZE
-                            ),
-                            null,
-                            SMB2ShareAccess.ALL,
-                            SMB2CreateDisposition.FILE_OPEN,
-                            EnumSet.of(SMB2CreateOptions.FILE_NON_DIRECTORY_FILE)
-                        )
-                        smbFile.use { file ->
-                            file.inputStream.use { stream ->
-                                val out = java.io.ByteArrayOutputStream()
-                                val buf = ByteArray(64 * 1024)
-                                var chunkCount = 0
-                                while (true) {
-                                    val n = stream.read(buf)
-                                    if (n <= 0) break
-                                    out.write(buf, 0, n)
-                                    chunkCount++
-                                    // Brief yield every 512 KB so background YouTube audio doesn't starve on 2.4 GHz Wi-Fi
-                                    if (chunkCount % 8 == 0) {
-                                        try { Thread.sleep(2) } catch (_: InterruptedException) {}
-                                    }
+            var lastError: Throwable? = null
+            for (attempt in 0..1) {
+                try {
+                    val pooled = getOrConnectShare(source, password)
+                    val smbFile = pooled.diskShare.openFile(
+                        relativePath,
+                        EnumSet.of(
+                            AccessMask.FILE_READ_DATA,
+                            AccessMask.FILE_READ_ATTRIBUTES,
+                            AccessMask.SYNCHRONIZE
+                        ),
+                        null,
+                        SMB2ShareAccess.ALL,
+                        SMB2CreateDisposition.FILE_OPEN,
+                        EnumSet.of(SMB2CreateOptions.FILE_NON_DIRECTORY_FILE)
+                    )
+                    smbFile.use { file ->
+                        file.inputStream.use { stream ->
+                            val okioBuf = Buffer()
+                            val chunk = ByteArray(128 * 1024)
+                            var chunkCount = 0
+                            while (true) {
+                                if (Thread.currentThread().isInterrupted) {
+                                    throw InterruptedException("SMB fetch cancelled")
                                 }
-                                return out.toByteArray()
+                                val n = stream.read(chunk)
+                                if (n <= 0) break
+                                okioBuf.write(chunk, 0, n)
+                                chunkCount++
+                                // Brief yield every 1 MB so YouTube audio/video doesn't starve on 2.4 GHz Wi-Fi
+                                if (chunkCount % 8 == 0) {
+                                    Thread.sleep(2)
+                                }
                             }
+                            return okioBuf
                         }
                     }
+                } catch (ie: InterruptedException) {
+                    throw ie
+                } catch (t: Throwable) {
+                    lastError = t
+                    sharePool.remove(sourceId)?.closeQuietly()
+                    if (attempt == 1) throw t
                 }
             }
+            throw (lastError ?: IllegalStateException("SMB fetch failed"))
         } finally {
-            runCatching { client.close() }
+            lock.unlock()
         }
     }
 
@@ -308,9 +372,8 @@ class SmbCoilFetcher(
     private val smbClientManager: SmbClientManager
 ) : Fetcher {
 
-    override suspend fun fetch(): FetchResult = withContext(Dispatchers.IO) {
-        val bytes = smbClientManager.openPhotoBytes(uri)
-        val buffer = Buffer().write(bytes)
+    override suspend fun fetch(): FetchResult = runInterruptible(Dispatchers.IO) {
+        val buffer = smbClientManager.openPhotoToBuffer(uri)
         SourceResult(
             source = ImageSource(buffer, context),
             mimeType = null,

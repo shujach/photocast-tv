@@ -578,6 +578,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             db.photoSourceDao().deleteById(source.id)
             if (source.type == SourceType.SMB_LAN) {
                 settingsRepo.deleteSmbPassword(source.id)
+                withContext(Dispatchers.IO) {
+                    smbManager.evictSource(source.id)
+                }
             }
             showToast("Removed ${source.name}")
         }
